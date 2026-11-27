@@ -1,0 +1,7 @@
+{
+  "name": "dstack",
+  "description": "자료 종류에 맞는 설명 뼈대를 고르는 스킬 모음",
+  "version": "0.1.0",
+  "author": { "name": "luckyDaveKim" },
+  "repository": "https://github.com/luckyDaveKim/dstack"
+}
