@@ -1,6 +1,6 @@
 ---
 name: docent
-description: 자료(PR, 저장소, 설계 문서, 논문, 영상, 글, 파일 하나, 에이전트 스킬, 에이전트 답)나 개념, 커리큘럼을 그 종류에 맞는 설명 순서와 칸으로 풀어 준다. 말투(ELI5, ASD-STE100)와 모양(그림, 슬라이드, 쇼츠, 롱폼 대본)은 함께 말한 것을 따른다.
+description: 자료(PR, 저장소나 파일, 설계 문서, 영상, 글, 에이전트 답)나 개념, 커리큘럼을 그 종류에 맞는 설명 순서와 칸으로 풀어 준다. 말투(ELI5, ASD-STE100)와 모양(그림, 슬라이드, 쇼츠, 롱폼 대본)은 함께 말한 것을 따른다.
 disable-model-invocation: true
 ---
 
@@ -24,15 +24,12 @@ disable-model-invocation: true
 | 자료 | 이렇게 알아본다 | 파일 |
 |---|---|---|
 | PR, 커밋 | `/pull/`, `/commit/`, PR, diff | [pr](formats/pr.md) |
-| 저장소 | `github.com/누구/이름`, 폴더, 코드베이스 | [codebase](formats/codebase.md) |
-| 설계 문서, RFC, ADR | 제안서, 결정 기록, PEP | [design-doc](formats/design-doc.md) |
-| 논문 | arXiv, DOI, 논문 PDF | [paper](formats/paper.md) |
+| 저장소, 파일 하나 | `github.com/누구/이름`, 폴더, 코드, 설정, 프롬프트 파일 | [codebase](formats/codebase.md) |
+| 설계 문서, RFC, ADR | 제안서, 결정 기록, PEP | [decision](formats/decision.md) |
 | 개념 | 낱말 하나가 무엇인지 물음 | [concept](formats/concept.md) |
 | 영상 | YouTube, 자막 파일 | [video](formats/video.md) |
-| X와 스레드 글 | x.com, threads | [social-post](formats/social-post.md) |
-| 커뮤니티 글 | HN, Reddit, GeekNews, 댓글 | [community-post](formats/community-post.md) |
-| 파일 하나 | 코드, 설정, 프롬프트 파일 | [local-file](formats/local-file.md) |
-| 에이전트 스킬 | `SKILL.md`, 스킬 폴더 | [skill](formats/skill.md) |
+| X와 스레드 글 | x.com, threads | [claim](formats/claim.md) |
+| 커뮤니티 글 | HN, Reddit, GeekNews, 댓글 | [discussion](formats/discussion.md) |
 | 도메인 전문가 과정 | 커리큘럼, "전문가가 되고 싶어" | [curriculum](formats/curriculum.md) |
 | 그 밖, 에이전트 답 | 위에 없는 글, 방금 받은 답, 로그, 보고서 | [general](formats/general.md) |
 
