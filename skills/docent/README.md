@@ -8,7 +8,7 @@ PR, 저장소, 설계 문서, 커뮤니티 글은 쉽게 읽히는 순서가 서
 
 ## 부르는 법
 
-`/docent` 뒤에 자료와 하고 싶은 말을 적는다. `/docent`로 부를 때만 켜진다. 평소 대화에서는 저절로 켜지지 않는다.
+`/docent` 뒤에 자료와 하고 싶은 말을 적는다. `/docent`로 부를 때만 켜진다. 평소 대화에서는 저절로 켜지지 않는다. 플러그인으로 깔았으면 `/dstack:docent`다([설치](#설치)).
 
 ```text
 /docent ELI5로 이 PR 설명해줘 <링크>
@@ -65,6 +65,17 @@ PR, 저장소, 설계 문서, 커뮤니티 글은 쉽게 읽히는 순서가 서
 - 원문에 없는 것을 칸 채우려고 지어내지 않는다. 이유가 기록에 없으면 `기록 없음`, 짐작은 `(추정)`, 지어낸 장면은 `(예시)`라고 붙인다.
 
 ## 설치
+
+Claude Code 플러그인으로 깐다. Claude Code 안에서 친다.
+
+```text
+/plugin marketplace add luckyDaveKim/dstack
+/plugin install dstack@dstack
+```
+
+플러그인으로 깔면 `/dstack:docent`로 부른다. 이 문서의 `/docent`를 모두 `/dstack:docent`로 바꿔 읽는다. 새 버전은 `/plugin marketplace update dstack`으로 받는다.
+
+플러그인을 쓰지 않는 도구라면 스킬만 깔 수도 있다. 이때는 `/docent`로 부른다. 둘 다 깔면 같은 스킬이 두 번 뜨니 하나만 깐다.
 
 ```bash
 npx skills add luckyDaveKim/dstack --skill docent
