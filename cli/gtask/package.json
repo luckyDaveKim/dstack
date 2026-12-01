@@ -1,0 +1,35 @@
+{
+  "name": "@dstack-cli/gtask",
+  "version": "0.1.0",
+  "description": "Google Tasks를 터미널에서 읽고 쓰는 CLI",
+  "keywords": [
+    "google-tasks",
+    "gtask",
+    "cli",
+    "todo"
+  ],
+  "type": "module",
+  "bin": {
+    "gtask": "bin/gtask.js"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luckyDaveKim/dstack.git",
+    "directory": "cli/gtask"
+  },
+  "homepage": "https://github.com/luckyDaveKim/dstack/tree/main/cli/gtask#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT"
+}

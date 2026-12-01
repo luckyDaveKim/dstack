@@ -7,6 +7,7 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 | CLI | 패키지 | 설명 |
 | --- | --- | --- |
 | [gcal](gcal/) | `@dstack-cli/gcal` | Google Calendar를 터미널에서 읽고 쓰기 |
+| [gtask](gtask/) | `@dstack-cli/gtask` | Google Tasks를 터미널에서 읽고 쓰기 |
 
 ## 설치
 

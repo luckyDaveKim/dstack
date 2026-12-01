@@ -1,0 +1,169 @@
+# gtask
+
+Google Tasks를 터미널에서 읽고 쓰는 CLI. Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다.
+
+## 설치
+
+```sh
+npm install -g @dstack-cli/gtask
+```
+
+소스에서 바로 쓰려면 `cli/gtask`에서 `npm link`를 실행합니다.
+
+## 처음 설정
+
+Google API를 부르려면 내 OAuth 클라이언트가 하나 필요합니다. 한 번만 하면 됩니다.
+
+### gcal을 이미 쓰고 있다면
+
+gcal과 같은 OAuth 클라이언트를 쓸 수 있습니다.
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 gcal 클라이언트를 만든 프로젝트를 고른다.
+2. **API 및 서비스 > 라이브러리**에서 `Google Tasks API`를 사용 설정한다.
+3. 로그인한다.
+
+```sh
+gtask auth --credentials ~/.config/gcal/credentials.json
+```
+
+### 처음부터
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 프로젝트를 하나 만들거나 고른다.
+2. **API 및 서비스 > 라이브러리**에서 `Google Tasks API`를 사용 설정한다.
+3. **OAuth 동의 화면**을 만든다. 사용자 유형은 `외부`, 테스트 사용자에 내 Google 계정을 넣는다.
+4. **사용자 인증 정보 > 사용자 인증 정보 만들기 > OAuth 클라이언트 ID**에서 애플리케이션 유형을 `데스크톱 앱`으로 만들고 JSON을 내려받는다.
+5. 로그인한다.
+
+```sh
+gtask auth --credentials ~/Downloads/client_secret_XXXX.json
+```
+
+브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gtask/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
+
+동의 화면이 "테스트" 상태면 refresh token이 7일 뒤 만료됩니다. 그때는 `gtask auth`를 다시 실행하거나, 동의 화면을 "프로덕션"으로 올리세요 (개인용이면 검수 없이 경고 화면만 뜹니다).
+
+## 사용법
+
+```sh
+gtask lists                            # 할 일 목록들 (* 표시가 기본 목록)
+gtask lists add 장보기                  # 새 목록
+
+gtask list                             # 기본 목록의 안 끝낸 일 전부
+gtask list today                       # 오늘까지 마감 (지난 것 포함)
+gtask list week                        # 7일 안 마감 (지난 것 포함)
+gtask list overdue                     # 마감이 지난 것
+gtask list 12-24                       # 12/24 마감
+gtask list --done                      # 끝낸 일도 함께
+gtask list --all                       # 모든 목록
+gtask list --list 업무 --list 개인       # 이름이나 id로 여러 목록
+gtask list -q 보고서 --ids              # 끝내거나 고칠 일의 id 찾기
+
+gtask add "보고서 쓰기" --due 금 --notes "3분기 실적"
+gtask add "자료 모으기" --parent <id>    # 하위 할 일
+gtask add 우유 --list 장보기
+
+gtask show <id>
+gtask update <id> --due 내일
+gtask update <id> --due none            # 마감 지우기
+gtask done <id> [<id> ...]              # 끝냄
+gtask undone <id>                       # 되돌리기
+gtask delete <id>                       # 확인 후 지움. --yes 로 건너뜀
+gtask clear                             # 끝낸 일을 목록에서 숨김 (지우지는 않음)
+```
+
+### 출력
+
+토큰을 아끼려고 한 줄에 할 일 하나만 짧게 찍습니다. 하위 할 일은 부모 아래에 들여 씁니다. `list`는 기본으로 id를 숨기고, `--ids`를 주면 줄 끝에 `#id`를 붙입니다.
+
+```
+[ ] 보고서 쓰기 ~12-04 +메모
+  [ ] 자료 모으기
+[ ] 세금 내기 ~11-30 지남
+[x] 우유
+```
+
+- `~12-04`는 마감일입니다. 올해가 아니면 연도까지 찍습니다.
+- `지남`은 마감이 지난 안 끝낸 일, `+메모`는 메모가 있는 일입니다. 메모는 `show`로 봅니다.
+- 필터(`today`, `week` 등)를 주면 마감일 순, 안 주면 Google Tasks의 "내 순서"대로 찍습니다.
+- `--all`이나 `--list`를 여러 번 주면 목록마다 `[목록 이름]` 줄을 먼저 찍습니다.
+
+`add`, `update`는 `만듦: [ ] 보고서 쓰기 ~12-04 #<id>` 한 줄을 찍습니다.
+
+`--json`을 붙이면 API 응답을 그대로 출력합니다. 스크립트나 `jq`와 엮을 때만 쓰세요.
+
+### 날짜 표현
+
+| 입력 | 뜻 |
+| --- | --- |
+| `2026-12-24` | 그 날 |
+| `12-24`, `12/24` | 올해 그 날 |
+| `today`, `tomorrow`, `yesterday`, `오늘`, `내일`, `모레`, `어제` | 상대 날짜 |
+| `+3` | 3일 뒤 |
+| `fri`, `금`, `금요일` | 다음에 오는 그 요일 (오늘이 금요일이면 다음 주) |
+
+Google Tasks는 마감 시각을 저장하지 않습니다. 시각을 붙여도(`내일 14:00`) 날짜만 씁니다.
+
+### 기본 목록
+
+`--list`(`-l`)를 안 주면 Google Tasks의 기본 목록을 씁니다. 바꾸려면 환경변수를 둡니다.
+
+```sh
+export GTASK_LIST=업무
+```
+
+### 여러 계정
+
+Google 계정을 여러 개 등록해 두고 골라 쓸 수 있습니다. 계정 이름은 마음대로 정하면 되고, 처음 `auth`하는 이름이면 새 계정으로 추가됩니다.
+
+```sh
+gtask auth --account work       # work 계정으로 로그인 (추가)
+gtask accounts                  # 로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+gtask -a work list today        # work 계정의 할 일
+gtask -a work auth --logout     # work 계정만 로그아웃
+export GTASK_ACCOUNT=work       # 기본으로 쓸 계정 바꾸기
+```
+
+`--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
+
+동의 화면이 "테스트" 상태면 테스트 사용자로 등록된 계정만 로그인할 수 있습니다. 새 계정을 추가하기 전에 Google Cloud Console의 **Google 인증 플랫폼 > 대상 > 테스트 사용자**에 그 계정을 먼저 등록하세요. 등록하지 않으면 `access_denied`가 뜹니다. 자세한 순서는 [gcal README](../gcal/README.md#계정을-추가하기-전에-테스트-사용자-등록)와 같습니다.
+
+### 업데이트
+
+gtask는 하루에 한 번 npm에서 새 버전을 확인합니다. 확인은 백그라운드에서 하므로 명령이 느려지지 않습니다.
+
+| `GTASK_AUTO_UPDATE` | 동작 |
+| --- | --- |
+| `1` | 새 버전을 백그라운드에서 설치하고, 다음 실행 때 알려 줍니다 |
+| 설정 안 함, `0` | 새 버전이 있다고 알리기만 합니다 |
+
+```sh
+export GTASK_AUTO_UPDATE=1
+```
+
+메이저 버전이 바뀌는 업데이트(예: 1.x에서 2.x)는 사용법이 달라질 수 있어서 `1`이어도 알리기만 합니다. `npm link`로 소스에서 실행할 때는 확인하지 않습니다. 알림은 터미널에서 실행할 때만 stderr로 찍히므로 스크립트 출력에는 섞이지 않습니다. `gtask --version`으로 지금 버전을 볼 수 있습니다.
+
+## 파일
+
+| 경로 | 내용 |
+| --- | --- |
+| `~/.config/gtask/credentials.json` | OAuth 클라이언트 (`gtask auth --credentials`가 복사) |
+| `~/.config/gtask/token.json` | `default` 계정의 access token, refresh token, 이메일 |
+| `~/.config/gtask/token.<이름>.json` | 다른 계정의 토큰 |
+| `~/.config/gtask/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
+
+`XDG_CONFIG_HOME`이 있으면 그 아래 `gtask/`를 씁니다. `gtask auth --logout`은 그 계정의 토큰만 지웁니다.
+
+## 개발
+
+```sh
+npm test
+```
+
+```
+bin/gtask.js      인자 해석, 명령 분기
+src/commands.js   명령 구현, 출력, 하위 할 일 정렬
+src/dates.js      날짜 해석, 마감 필터
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신
+src/api.js        Tasks API v1 호출
+src/update.js     새 버전 확인과 자동 업데이트
+```
