@@ -1,0 +1,12 @@
+{
+  "name": "gcal",
+  "version": "0.1.0",
+  "description": "Google Calendar를 터미널에서 읽고 쓰는 CLI",
+  "type": "module",
+  "bin": { "gcal": "bin/gcal.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}

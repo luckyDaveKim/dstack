@@ -1,0 +1,112 @@
+# gcal
+
+Google Calendar를 터미널에서 읽고 쓰는 CLI. Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다.
+
+## 설치
+
+```sh
+cd dstack/cli/gcal
+npm link        # 어디서나 gcal 명령을 쓸 수 있게 한다
+```
+
+## 처음 설정
+
+Google API를 부르려면 내 OAuth 클라이언트가 하나 필요합니다. 한 번만 하면 됩니다.
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 프로젝트를 하나 만들거나 고른다.
+2. **API 및 서비스 > 라이브러리**에서 `Google Calendar API`를 사용 설정한다.
+3. **OAuth 동의 화면**을 만든다. 사용자 유형은 `외부`, 테스트 사용자에 내 Google 계정을 넣는다.
+4. **사용자 인증 정보 > 사용자 인증 정보 만들기 > OAuth 클라이언트 ID**에서 애플리케이션 유형을 `데스크톱 앱`으로 만들고 JSON을 내려받는다.
+5. 로그인한다.
+
+```sh
+gcal auth --credentials ~/Downloads/client_secret_XXXX.json
+```
+
+브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gcal/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
+
+동의 화면이 "테스트" 상태면 refresh token이 7일 뒤 만료됩니다. 그때는 `gcal auth`를 다시 실행하거나, 동의 화면을 "프로덕션"으로 올리세요 (개인용이면 검수 없이 경고 화면만 뜹니다).
+
+## 사용법
+
+```sh
+gcal calendars                         # 캘린더 목록 (* 표시가 기본 캘린더)
+
+gcal list                              # 오늘
+gcal list tomorrow                     # 내일
+gcal list week                         # 오늘부터 7일
+gcal list 2026-12-24 --days 3          # 12/24부터 3일
+gcal list --from 12-01 --to 12-31 -q 회의
+gcal list week --all                   # 보이는 캘린더 전부
+gcal list --cal 업무 --cal 개인         # 이름이나 id로 여러 캘린더
+gcal list week -q 회의 --ids           # 고치거나 지울 일정의 id 찾기
+
+gcal add "팀 회의" --start "내일 14:00" --duration 30m --location 3층
+gcal add "점심" --start 12:00 --end 13:00
+gcal add "휴가" --start 2026-12-24 --end 2026-12-26   # 종일, 26일 포함
+
+gcal show <id>
+gcal update <id> --start "모레 15:00"    # 길이는 그대로 두고 옮긴다
+gcal update <id> --title "주간 회의" --desc "안건: ..."
+gcal delete <id>                        # 확인 후 지움. --yes 로 건너뜀
+```
+
+### 출력
+
+토큰을 아끼려고 한 줄에 일정 하나만 짧게 찍습니다. `list`는 기본으로 id를 숨기고, `--ids`를 주면 줄 끝에 `#id`를 붙입니다.
+
+```
+2026-12-24 목
+14:00-15:00 팀 회의 @3층
+종일 ~12-26 휴가
+```
+
+`add`, `update`는 `만듦: 2026-12-24 14:00-15:00 팀 회의 @3층 #<id>` 한 줄을 찍습니다.
+
+`--json`을 붙이면 API 응답을 그대로 출력합니다. 일정 하나에 수백 토큰이 들 만큼 크니 스크립트나 `jq`와 엮을 때만 쓰세요.
+
+### 시각 표현
+
+| 입력 | 뜻 |
+| --- | --- |
+| `2026-12-24 14:00`, `2026-12-24T14:00` | 그 날 그 시각 |
+| `12-24 14:00` | 올해 12/24 |
+| `14:00` | 오늘 |
+| `today`, `tomorrow`, `yesterday`, `오늘`, `내일`, `모레`, `어제` (+ 시각) | 상대 날짜 |
+| `+3 10:00` | 3일 뒤 |
+| 날짜만 (`2026-12-24`) | 종일 일정 |
+
+길이는 `30m`, `1h`, `1h30m`, `2d`.
+
+`--end`에 시각만 주면 시작한 날 기준으로 읽습니다. 끝을 안 주면 시각 일정은 1시간, 종일 일정은 하루입니다.
+
+### 기본 캘린더
+
+`--cal`을 안 주면 `primary`를 씁니다. 바꾸려면 환경변수를 둡니다.
+
+```sh
+export GCAL_CALENDAR=업무
+```
+
+## 파일
+
+| 경로 | 내용 |
+| --- | --- |
+| `~/.config/gcal/credentials.json` | OAuth 클라이언트 (`gcal auth --credentials`가 복사) |
+| `~/.config/gcal/token.json` | access token, refresh token |
+
+`XDG_CONFIG_HOME`이 있으면 그 아래 `gcal/`을 씁니다. `gcal auth --logout`은 토큰만 지웁니다.
+
+## 개발
+
+```sh
+npm test
+```
+
+```
+bin/gcal.js       인자 해석, 명령 분기
+src/commands.js   명령 구현, 출력, 시작/끝 계산
+src/time.js       시각, 길이, 조회 범위 해석
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신
+src/api.js        Calendar API v3 호출
+```

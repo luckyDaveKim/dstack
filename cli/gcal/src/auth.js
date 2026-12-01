@@ -1,0 +1,158 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+const SCOPE = 'https://www.googleapis.com/auth/calendar';
+const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+export const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gcal');
+const CREDENTIALS = join(CONFIG_DIR, 'credentials.json');
+const TOKEN = join(CONFIG_DIR, 'token.json');
+
+async function readJson(path) {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+async function writeSecret(path, data) {
+  await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  await writeFile(path, JSON.stringify(data, null, 2), { mode: 0o600 });
+}
+
+async function loadClient() {
+  const raw = await readJson(CREDENTIALS);
+  if (!raw) {
+    throw new Error(
+      `OAuth 클라이언트 파일이 없습니다: ${CREDENTIALS}\n` +
+      '먼저 `gcal auth --credentials <다운로드한 client_secret.json>` 을 실행하세요. (README의 "처음 설정" 참고)',
+    );
+  }
+  const c = raw.installed || raw.web;
+  if (!c?.client_id) throw new Error(`${CREDENTIALS} 에서 client_id를 찾지 못했습니다. Desktop app 클라이언트인지 확인하세요.`);
+  return c;
+}
+
+async function postToken(params) {
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(params),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(`토큰 요청 실패: ${body.error_description || body.error || res.status}`);
+  return body;
+}
+
+function openBrowser(url) {
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+  try {
+    spawn(cmd, [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  } catch {
+    // 브라우저를 못 열어도 위에 찍은 URL로 진행할 수 있다.
+  }
+}
+
+// 루프백 주소로 리디렉트를 받는 설치형 앱 OAuth 흐름 (PKCE 사용).
+export async function login({ credentials } = {}) {
+  if (credentials) {
+    await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+    await copyFile(credentials, CREDENTIALS);
+    await chmod(CREDENTIALS, 0o600);
+  }
+  const client = await loadClient();
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const state = randomBytes(16).toString('hex');
+
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const redirectUri = `http://127.0.0.1:${server.address().port}`;
+
+  const url = `${AUTH_URL}?${new URLSearchParams({
+    client_id: client.client_id,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: SCOPE,
+    access_type: 'offline',
+    prompt: 'consent',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state,
+  })}`;
+
+  console.error('브라우저에서 Google 로그인을 마치세요. 열리지 않으면 아래 주소를 여세요:\n');
+  console.error(url + '\n');
+  openBrowser(url);
+
+  const code = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('5분 안에 로그인이 끝나지 않았습니다.')), 5 * 60_000);
+    server.on('request', (req, res) => {
+      const q = new URL(req.url, redirectUri).searchParams;
+      if (!q.has('code') && !q.has('error')) {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      clearTimeout(timer);
+      if (q.get('error')) {
+        res.end('로그인이 취소되었습니다. 터미널로 돌아가세요.');
+        reject(new Error(`로그인 실패: ${q.get('error')}`));
+      } else if (q.get('state') !== state) {
+        res.end('state 값이 맞지 않습니다.');
+        reject(new Error('state 값이 맞지 않습니다. 다시 시도하세요.'));
+      } else {
+        res.end('로그인되었습니다. 이 창을 닫고 터미널로 돌아가세요.');
+        resolve(q.get('code'));
+      }
+    });
+  }).finally(() => server.close());
+
+  const tok = await postToken({
+    client_id: client.client_id,
+    client_secret: client.client_secret ?? '',
+    code,
+    code_verifier: verifier,
+    redirect_uri: redirectUri,
+    grant_type: 'authorization_code',
+  });
+  await saveToken(tok);
+}
+
+async function saveToken(tok, prev = {}) {
+  const data = {
+    access_token: tok.access_token,
+    refresh_token: tok.refresh_token || prev.refresh_token,
+    expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000,
+  };
+  await writeSecret(TOKEN, data);
+  return data;
+}
+
+export async function logout() {
+  await rm(TOKEN, { force: true });
+}
+
+// 유효한 access token을 돌려준다. 만료가 1분 안쪽이거나 force면 refresh token으로 새로 받는다.
+export async function getAccessToken({ force = false } = {}) {
+  const tok = await readJson(TOKEN);
+  if (!tok?.refresh_token) throw new Error('로그인 정보가 없습니다. `gcal auth` 를 먼저 실행하세요.');
+  if (!force && tok.expires_at - Date.now() > 60_000) return tok.access_token;
+  const client = await loadClient();
+  const fresh = await postToken({
+    client_id: client.client_id,
+    client_secret: client.client_secret ?? '',
+    refresh_token: tok.refresh_token,
+    grant_type: 'refresh_token',
+  }).catch((e) => {
+    throw new Error(`${e.message}\n로그인이 만료되었을 수 있습니다. \`gcal auth\` 를 다시 실행하세요.`);
+  });
+  return (await saveToken(fresh, tok)).access_token;
+}
