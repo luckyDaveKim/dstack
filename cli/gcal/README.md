@@ -5,9 +5,10 @@ Google Calendar를 터미널에서 읽고 쓰는 CLI. Node 20 이상만 있으�
 ## 설치
 
 ```sh
-cd dstack/cli/gcal
-npm link        # 어디서나 gcal 명령을 쓸 수 있게 한다
+npm install -g @dstack-cli/gcal
 ```
+
+소스에서 바로 쓰려면 `cli/gcal`에서 `npm link`를 실행합니다.
 
 ## 처음 설정
 
