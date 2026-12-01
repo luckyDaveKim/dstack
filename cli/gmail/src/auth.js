@@ -1,0 +1,208 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+// openid email 은 계정 목록에 이메일을 보여 주려고 함께 받는다.
+const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly openid email';
+const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+export const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gmail');
+const CREDENTIALS = join(CONFIG_DIR, 'credentials.json');
+
+// 계정마다 토큰을 따로 둔다. default는 예전부터 쓰던 token.json, 나머지는 token.<이름>.json.
+export const DEFAULT_ACCOUNT = 'default';
+let account = DEFAULT_ACCOUNT;
+
+export function setAccount(name) {
+  if (!name) return;
+  if (!/^[\w.-]+$/.test(name)) throw new Error(`계정 이름에는 영문, 숫자, _ . - 만 쓸 수 있습니다: ${name}`);
+  account = name;
+}
+
+export const currentAccount = () => account;
+
+const authHint = () => (account === DEFAULT_ACCOUNT ? 'gmail auth' : `gmail auth --account ${account}`);
+
+const tokenPath = (name = account) =>
+  join(CONFIG_DIR, name === DEFAULT_ACCOUNT ? 'token.json' : `token.${name}.json`);
+
+async function readJson(path) {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+async function writeSecret(path, data) {
+  await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  await writeFile(path, JSON.stringify(data, null, 2), { mode: 0o600 });
+}
+
+async function loadClient() {
+  const raw = await readJson(CREDENTIALS);
+  if (!raw) {
+    throw new Error(
+      `OAuth 클라이언트 파일이 없습니다: ${CREDENTIALS}\n` +
+      '먼저 `gmail auth --credentials <다운로드한 client_secret.json>` 을 실행하세요. (README의 "처음 설정" 참고)\n' +
+      'gcal을 쓰고 있다면 같은 클라이언트를 쓸 수 있습니다: gmail auth --credentials ~/.config/gcal/credentials.json',
+    );
+  }
+  const c = raw.installed || raw.web;
+  if (!c?.client_id) throw new Error(`${CREDENTIALS} 에서 client_id를 찾지 못했습니다. Desktop app 클라이언트인지 확인하세요.`);
+  return c;
+}
+
+async function postToken(params) {
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(params),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(`토큰 요청 실패: ${body.error_description || body.error || res.status}`);
+  return body;
+}
+
+function openBrowser(url) {
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+  try {
+    spawn(cmd, [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  } catch {
+    // 브라우저를 못 열어도 위에 찍은 URL로 진행할 수 있다.
+  }
+}
+
+// 루프백 주소로 리디렉트를 받는 설치형 앱 OAuth 흐름 (PKCE 사용).
+export async function login({ credentials } = {}) {
+  if (credentials) {
+    await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+    await copyFile(credentials, CREDENTIALS);
+    await chmod(CREDENTIALS, 0o600);
+  }
+  const client = await loadClient();
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const state = randomBytes(16).toString('hex');
+
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const redirectUri = `http://127.0.0.1:${server.address().port}`;
+
+  const url = `${AUTH_URL}?${new URLSearchParams({
+    client_id: client.client_id,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: SCOPE,
+    access_type: 'offline',
+    prompt: 'consent',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state,
+  })}`;
+
+  console.error('브라우저에서 Google 로그인을 마치세요. 열리지 않으면 아래 주소를 여세요:\n');
+  console.error(url + '\n');
+  openBrowser(url);
+
+  const code = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('5분 안에 로그인이 끝나지 않았습니다.')), 5 * 60_000);
+    server.on('request', (req, res) => {
+      const q = new URL(req.url, redirectUri).searchParams;
+      if (!q.has('code') && !q.has('error')) {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      clearTimeout(timer);
+      if (q.get('error')) {
+        res.end('로그인이 취소되었습니다. 터미널로 돌아가세요.');
+        const hint = q.get('error') === 'access_denied'
+          ? '\n동의 화면이 "테스트" 상태라면 이 Google 계정을 테스트 사용자로 등록했는지 확인하세요.' +
+            '\n(Google Cloud Console > Google 인증 플랫폼 > 대상 > 테스트 사용자. 자세한 건 gmail --help)'
+          : '';
+        reject(new Error(`로그인 실패: ${q.get('error')}${hint}`));
+      } else if (q.get('state') !== state) {
+        res.end('state 값이 맞지 않습니다.');
+        reject(new Error('state 값이 맞지 않습니다. 다시 시도하세요.'));
+      } else {
+        res.end('로그인되었습니다. 이 창을 닫고 터미널로 돌아가세요.');
+        resolve(q.get('code'));
+      }
+    });
+  }).finally(() => server.close());
+
+  const tok = await postToken({
+    client_id: client.client_id,
+    client_secret: client.client_secret ?? '',
+    code,
+    code_verifier: verifier,
+    redirect_uri: redirectUri,
+    grant_type: 'authorization_code',
+  });
+  await saveToken(tok, { email: emailFromIdToken(tok.id_token) });
+}
+
+// 로그인 응답의 id_token(JWT) 본문에서 이메일을 꺼낸다. 서명 검증은 필요 없다: 방금 Google에서 직접 받은 값이다.
+export function emailFromIdToken(idToken) {
+  try {
+    return JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url').toString('utf8')).email;
+  } catch {
+    return undefined;
+  }
+}
+
+async function saveToken(tok, prev = {}) {
+  const data = {
+    access_token: tok.access_token,
+    refresh_token: tok.refresh_token || prev.refresh_token,
+    expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000,
+    email: prev.email,
+  };
+  await writeSecret(tokenPath(), data);
+  return data;
+}
+
+export async function logout() {
+  await rm(tokenPath(), { force: true });
+}
+
+// 로그인한 계정 목록: [{ name, email }]
+export async function listAccounts() {
+  let files;
+  try {
+    files = await readdir(CONFIG_DIR);
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+  const names = files
+    .map((f) => (f === 'token.json' ? DEFAULT_ACCOUNT : f.match(/^token\.(.+)\.json$/)?.[1]))
+    .filter(Boolean)
+    .sort((a, b) => (a === DEFAULT_ACCOUNT ? -1 : b === DEFAULT_ACCOUNT ? 1 : a.localeCompare(b)));
+  return Promise.all(names.map(async (name) => ({ name, email: (await readJson(tokenPath(name)))?.email })));
+}
+
+// 유효한 access token을 돌려준다. 만료가 1분 안쪽이거나 force면 refresh token으로 새로 받는다.
+export async function getAccessToken({ force = false } = {}) {
+  const tok = await readJson(tokenPath());
+  if (!tok?.refresh_token) {
+    throw new Error(`${account} 계정의 로그인 정보가 없습니다. \`${authHint()}\` 를 먼저 실행하세요.`);
+  }
+  if (!force && tok.expires_at - Date.now() > 60_000) return tok.access_token;
+  const client = await loadClient();
+  const fresh = await postToken({
+    client_id: client.client_id,
+    client_secret: client.client_secret ?? '',
+    refresh_token: tok.refresh_token,
+    grant_type: 'refresh_token',
+  }).catch((e) => {
+    throw new Error(`${e.message}\n로그인이 만료되었을 수 있습니다. \`${authHint()}\` 를 다시 실행하세요.`);
+  });
+  return (await saveToken(fresh, tok)).access_token;
+}

@@ -1,0 +1,34 @@
+{
+  "name": "@dstack-cli/gmail",
+  "version": "0.1.0",
+  "description": "Gmail 메일을 터미널에서 읽는 CLI (읽기 전용)",
+  "keywords": [
+    "gmail",
+    "mail",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "gmail": "bin/gmail.js"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luckyDaveKim/dstack.git",
+    "directory": "cli/gmail"
+  },
+  "homepage": "https://github.com/luckyDaveKim/dstack/tree/main/cli/gmail#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT"
+}

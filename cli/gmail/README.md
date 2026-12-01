@@ -1,0 +1,153 @@
+# gmail
+
+Gmail 메일을 터미널에서 읽는 CLI. 읽기 전용이라 메일을 보내거나 지우거나 라벨을 바꾸지 않습니다. Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다.
+
+## 설치
+
+```sh
+npm install -g @dstack-cli/gmail
+```
+
+소스에서 바로 쓰려면 `cli/gmail`에서 `npm link`를 실행합니다.
+
+## 처음 설정
+
+Google API를 부르려면 내 OAuth 클라이언트가 하나 필요합니다. 한 번만 하면 됩니다.
+
+### gcal을 이미 쓰고 있다면
+
+gcal과 같은 OAuth 클라이언트를 쓸 수 있습니다.
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 gcal 클라이언트를 만든 프로젝트를 고른다.
+2. **API 및 서비스 > 라이브러리**에서 `Gmail API`를 사용 설정한다.
+3. 로그인한다.
+
+```sh
+gmail auth --credentials ~/.config/gcal/credentials.json
+```
+
+### 처음부터
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 프로젝트를 하나 만들거나 고른다.
+2. **API 및 서비스 > 라이브러리**에서 `Gmail API`를 사용 설정한다.
+3. **OAuth 동의 화면**을 만든다. 사용자 유형은 `외부`, 테스트 사용자에 내 Google 계정을 넣는다.
+4. **사용자 인증 정보 > 사용자 인증 정보 만들기 > OAuth 클라이언트 ID**에서 애플리케이션 유형을 `데스크톱 앱`으로 만들고 JSON을 내려받는다.
+5. 로그인한다.
+
+```sh
+gmail auth --credentials ~/Downloads/client_secret_XXXX.json
+```
+
+브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gmail/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
+
+권한은 `gmail.readonly`(메일 읽기)만 받습니다. Google이 "제한된 범위"로 분류하는 권한이라 로그인할 때 "Google에서 확인하지 않은 앱" 경고가 뜹니다. 내가 만든 클라이언트라면 **고급 > (앱 이름)(으)로 이동**을 눌러 진행합니다.
+
+동의 화면이 "테스트" 상태면 refresh token이 7일 뒤 만료됩니다. 그때는 `gmail auth`를 다시 실행하세요.
+
+## 사용법
+
+```sh
+gmail list                              # 최신 메일 20통 (스팸, 휴지통 제외)
+gmail list -n 50                        # 50통
+gmail list is:unread                    # 안 읽은 메일
+gmail list "from:boss@example.com subject:보고"
+gmail list -q "after:2026/12/01 has:attachment"
+gmail list in:inbox --ids               # 본문을 볼 메일의 id 찾기
+
+gmail show <id>                         # 메일 한 통 본문
+```
+
+검색어는 Gmail 검색창에 쓰는 것과 같습니다 (`is:unread`, `in:inbox`, `from:`, `to:`, `subject:`, `after:2026/12/01`, `before:`, `newer_than:7d`, `has:attachment`, `label:` 등). 위치 인자와 `-q`를 함께 주면 둘을 이어 붙여 검색합니다.
+
+### 출력
+
+토큰을 아끼려고 한 줄에 메일 하나만 짧게 찍습니다. 최신 메일이 위에 옵니다. `list`는 기본으로 id를 숨기고, `--ids`를 주면 줄 끝에 `#id`를 붙입니다.
+
+```
+12-02 09:12 홍길동: 회의 안건 안읽음
+12-01 18:40 GitHub: [dstack] PR #12 merged
+2025-12-30 10:00 noreply@example.com: 연말 안내
+```
+
+- 앞의 날짜와 시각은 메일을 받은 때입니다. 올해가 아니면 연도까지 찍습니다.
+- 보낸 사람은 이름이 있으면 이름, 없으면 이메일입니다.
+- `안읽음`은 안 읽은 메일입니다. `show`로 열어도 읽음으로 바뀌지 않습니다.
+
+`show`는 머리글 몇 줄과 빈 줄 뒤에 본문을 찍습니다. 본문은 일반 글자(text/plain) 파트를 쓰고, 없으면 HTML 파트를 글자로 바꿔 찍습니다. 첨부 파일은 이름과 크기만 보여 줍니다.
+
+```
+회의 안건
+보낸 사람: "홍길동" <hong@example.com>
+받는 사람: me@example.com
+날짜: 12-02 09:12 안읽음
+첨부: 안건.pdf (120KB)
+#18c2f0a1b2c3d4e5
+
+내일 회의 안건 보내 드립니다.
+```
+
+`--json`을 붙이면 JSON 한 줄로 찍습니다.
+
+- `list`: `id`, `threadId`, `date`, `from`, `subject`, `snippet`, `unread`
+- `show`: 위 필드(`snippet` 빼고)에 `to`, `cc`, `labels`, `attachments`(`filename`, `mimeType`, `size`), `body`
+
+`date`는 받은 시각을 로컬 시간대 RFC3339 문자열로 찍습니다. `from`, `to`, `cc`는 메일 머리글 그대로입니다. `unread`는 안 읽은 메일에만 `true`로 붙습니다.
+
+`--raw`를 붙이면 API 응답을 그대로 찍습니다. `list`는 머리글만 받은 응답(`format=metadata`), `show`는 본문이 base64로 든 전체 응답(`format=full`)입니다. 다른 필드가 꼭 필요할 때만 쓰세요.
+
+### 여러 계정
+
+Google 계정을 여러 개 등록해 두고 골라 쓸 수 있습니다. 계정 이름은 마음대로 정하면 되고, 처음 `auth`하는 이름이면 새 계정으로 추가됩니다.
+
+```sh
+gmail auth --account work       # work 계정으로 로그인 (추가)
+gmail accounts                  # 로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+gmail -a work list is:unread    # work 계정의 안 읽은 메일
+gmail -a work auth --logout     # work 계정만 로그아웃
+export GMAIL_ACCOUNT=work       # 기본으로 쓸 계정 바꾸기
+```
+
+`--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
+
+동의 화면이 "테스트" 상태면 테스트 사용자로 등록된 계정만 로그인할 수 있습니다. 새 계정을 추가하기 전에 Google Cloud Console의 **Google 인증 플랫폼 > 대상 > 테스트 사용자**에 그 계정을 먼저 등록하세요. 등록하지 않으면 `access_denied`가 뜹니다. 자세한 순서는 [gcal README](../gcal/README.md#계정을-추가하기-전에-테스트-사용자-등록)와 같습니다.
+
+### 업데이트
+
+gmail은 하루에 한 번 npm에서 새 버전을 확인합니다. 확인은 백그라운드에서 하므로 명령이 느려지지 않습니다.
+
+| `GMAIL_AUTO_UPDATE` | 동작 |
+| --- | --- |
+| `1` | 새 버전을 백그라운드에서 설치하고, 다음 실행 때 알려 줍니다 |
+| 설정 안 함, `0` | 새 버전이 있다고 알리기만 합니다 |
+
+```sh
+export GMAIL_AUTO_UPDATE=1
+```
+
+메이저 버전이 바뀌는 업데이트(예: 1.x에서 2.x)는 사용법이 달라질 수 있어서 `1`이어도 알리기만 합니다. `npm link`로 소스에서 실행할 때는 확인하지 않습니다. 알림은 터미널에서 실행할 때만 stderr로 찍히므로 스크립트 출력에는 섞이지 않습니다. `gmail --version`으로 지금 버전을 볼 수 있습니다.
+
+## 파일
+
+| 경로 | 내용 |
+| --- | --- |
+| `~/.config/gmail/credentials.json` | OAuth 클라이언트 (`gmail auth --credentials`가 복사) |
+| `~/.config/gmail/token.json` | `default` 계정의 access token, refresh token, 이메일 |
+| `~/.config/gmail/token.<이름>.json` | 다른 계정의 토큰 |
+| `~/.config/gmail/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
+
+`XDG_CONFIG_HOME`이 있으면 그 아래 `gmail/`을 씁니다. `gmail auth --logout`은 그 계정의 토큰만 지웁니다.
+
+## 개발
+
+```sh
+npm test
+```
+
+```
+bin/gmail.js      인자 해석, 명령 분기
+src/commands.js   명령 구현, 출력
+src/mail.js       머리글, 주소, 본문 파트, HTML을 글자로, 첨부 해석
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신
+src/api.js        Gmail API v1 호출 (GET만)
+src/update.js     새 버전 확인과 자동 업데이트
+```
