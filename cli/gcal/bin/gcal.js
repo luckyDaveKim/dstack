@@ -32,6 +32,14 @@ list는 id를 숨깁니다. 고치거나 지울 일정은 --ids (또는 -q 와 �
   날짜만 주면 종일 일정. 종일 일정의 --end는 마지막 날을 포함합니다.
 <길이> 예: 30m  1h  1h30m  2d
 
+여러 계정:
+  gcal auth -a work        work 계정 추가 (로그인). 이름은 마음대로
+  gcal accounts            계정 목록
+  gcal -a work list        work 계정으로 실행 (-a 는 명령 앞뒤 어디든)
+  export GCAL_ACCOUNT=work 기본 계정 바꾸기
+  동의 화면이 "테스트" 상태면 추가할 계정을 먼저 Google Cloud Console의
+  Google 인증 플랫폼 > 대상 > 테스트 사용자에 등록하세요. 안 하면 access_denied 가 뜹니다.
+
 업데이트: 하루 한 번 새 버전을 확인해 알려 줍니다.
   GCAL_AUTO_UPDATE=1 이면 알리는 대신 백그라운드에서 설치합니다 (메이저 버전이 바뀔 때는 알리기만 함).
 `;

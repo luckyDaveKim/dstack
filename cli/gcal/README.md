@@ -101,7 +101,20 @@ gcal -a work auth --logout      # work 계정만 로그아웃
 export GCAL_ACCOUNT=work        # 기본으로 쓸 계정 바꾸기
 ```
 
-`--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다. OAuth 클라이언트는 모든 계정이 함께 쓰므로, 동의 화면이 "테스트" 상태라면 추가할 계정을 테스트 사용자로 등록해 두세요.
+`--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
+
+#### 계정을 추가하기 전에: 테스트 사용자 등록
+
+OAuth 클라이언트(`credentials.json`)는 모든 계정이 함께 씁니다. 동의 화면이 "테스트" 상태면 테스트 사용자로 등록된 계정만 로그인할 수 있으므로, 새 계정을 추가하기 전에 먼저 등록합니다. 등록하지 않으면 로그인할 때 `access_denied` (액세스 차단됨) 가 뜹니다.
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 OAuth 클라이언트를 만든 프로젝트를 고른다.
+2. **Google 인증 플랫폼 > 대상**으로 간다.
+3. **테스트 사용자 > Add users**에 추가할 Google 계정 이메일을 넣고 저장한다.
+4. `gcal auth --account <이름>`으로 로그인한다. 브라우저에서 방금 등록한 계정을 고른다.
+
+테스트 사용자는 프로젝트마다 100명까지 등록할 수 있습니다. 테스트 상태에서는 계정마다 7일 뒤 로그인이 풀리므로 그때 `gcal auth --account <이름>`을 다시 실행합니다.
+
+`access_denied`가 계속 뜨면 `credentials.json`이 테스트 사용자를 등록한 프로젝트의 클라이언트인지 확인하세요. 다른 프로젝트의 클라이언트라면 `gcal auth --credentials <그 프로젝트의 client_secret.json> --account <이름>`으로 다시 로그인합니다.
 
 ### 업데이트
 

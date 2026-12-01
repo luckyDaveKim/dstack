@@ -120,7 +120,11 @@ export async function login({ credentials } = {}) {
       clearTimeout(timer);
       if (q.get('error')) {
         res.end('로그인이 취소되었습니다. 터미널로 돌아가세요.');
-        reject(new Error(`로그인 실패: ${q.get('error')}`));
+        const hint = q.get('error') === 'access_denied'
+          ? '\n동의 화면이 "테스트" 상태라면 이 Google 계정을 테스트 사용자로 등록했는지 확인하세요.' +
+            '\n(Google Cloud Console > Google 인증 플랫폼 > 대상 > 테스트 사용자. 자세한 건 gcal --help)'
+          : '';
+        reject(new Error(`로그인 실패: ${q.get('error')}${hint}`));
       } else if (q.get('state') !== state) {
         res.end('state 값이 맞지 않습니다.');
         reject(new Error('state 값이 맞지 않습니다. 다시 시도하세요.'));
