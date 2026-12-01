@@ -97,3 +97,13 @@ test('eventLine: 한 줄 요약', () => {
   const allDay = { id: 'x', summary: '휴가', start: { date: '2026-12-24' }, end: { date: '2026-12-27' } };
   assert.equal(eventLine(allDay, {}), '종일 ~12-26 휴가');
 });
+
+test('업데이트: 버전 비교와 자동 설치 범위', async () => {
+  const { newer, canAutoInstall } = await import('../src/update.js');
+  assert.equal(newer('0.2.1', '0.2.0'), true);
+  assert.equal(newer('0.10.0', '0.9.9'), true);
+  assert.equal(newer('0.2.0', '0.2.0'), false);
+  assert.equal(newer('0.1.9', '0.2.0'), false);
+  assert.equal(canAutoInstall('0.2.0', '0.3.0'), true);
+  assert.equal(canAutoInstall('0.9.0', '1.0.0'), false);
+});

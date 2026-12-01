@@ -103,6 +103,21 @@ export GCAL_ACCOUNT=work        # 기본으로 쓸 계정 바꾸기
 
 `--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다. OAuth 클라이언트는 모든 계정이 함께 쓰므로, 동의 화면이 "테스트" 상태라면 추가할 계정을 테스트 사용자로 등록해 두세요.
 
+### 업데이트
+
+gcal은 하루에 한 번 npm에서 새 버전을 확인합니다. 확인은 백그라운드에서 하므로 명령이 느려지지 않습니다.
+
+| `GCAL_AUTO_UPDATE` | 동작 |
+| --- | --- |
+| `1` | 새 버전을 백그라운드에서 설치하고, 다음 실행 때 알려 줍니다 |
+| 설정 안 함, `0` | 새 버전이 있다고 알리기만 합니다 |
+
+```sh
+export GCAL_AUTO_UPDATE=1
+```
+
+메이저 버전이 바뀌는 업데이트(예: 1.x에서 2.x)는 사용법이 달라질 수 있어서 `1`이어도 알리기만 합니다. `npm link`로 소스에서 실행할 때는 확인하지 않습니다. 알림은 터미널에서 실행할 때만 stderr로 찍히므로 스크립트 출력에는 섞이지 않습니다. `gcal --version`으로 지금 버전을 볼 수 있습니다.
+
 ## 파일
 
 | 경로 | 내용 |
@@ -110,6 +125,7 @@ export GCAL_ACCOUNT=work        # 기본으로 쓸 계정 바꾸기
 | `~/.config/gcal/credentials.json` | OAuth 클라이언트 (`gcal auth --credentials`가 복사) |
 | `~/.config/gcal/token.json` | `default` 계정의 access token, refresh token, 이메일 |
 | `~/.config/gcal/token.<이름>.json` | 다른 계정의 토큰 |
+| `~/.config/gcal/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
 
 `XDG_CONFIG_HOME`이 있으면 그 아래 `gcal/`을 씁니다. `gcal auth --logout`은 그 계정의 토큰만 지웁니다.
 

@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import * as c from '../src/commands.js';
 import { setAccount } from '../src/auth.js';
+import { VERSION, checkForUpdate } from '../src/update.js';
 
 const HELP = `gcal: Google Calendar를 터미널에서 읽고 쓰기
 
@@ -30,6 +31,9 @@ list는 id를 숨깁니다. 고치거나 지울 일정은 --ids (또는 -q 와 �
   "2026-12-24 14:00"  "12-24 14:00"  "내일 9:30"  "tomorrow 9:30"  "14:00"  "+3 10:00"
   날짜만 주면 종일 일정. 종일 일정의 --end는 마지막 날을 포함합니다.
 <길이> 예: 30m  1h  1h30m  2d
+
+업데이트: 하루 한 번 새 버전을 확인해 알려 줍니다.
+  GCAL_AUTO_UPDATE=1 이면 알리는 대신 백그라운드에서 설치합니다 (메이저 버전이 바뀔 때는 알리기만 함).
 `;
 
 const COMMON = {
@@ -74,6 +78,11 @@ function hoistAccount(argv) {
 
 async function main(argv) {
   const [name, ...rest] = hoistAccount(argv);
+  if (name === '-v' || name === '--version' || name === 'version') {
+    process.stdout.write(VERSION + '\n');
+    return;
+  }
+  await checkForUpdate();
   if (!name || name === 'help' || name === '-h' || name === '--help') {
     process.stdout.write(HELP);
     return;
