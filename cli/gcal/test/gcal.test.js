@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDuration, parseRange, parseWhen, rfc3339, ymd, hm } from '../src/time.js';
-import { buildTimes } from '../src/commands.js';
+import { buildTimes, slimEvent } from '../src/commands.js';
 
 const NOW = new Date(2026, 11, 1, 10, 30); // 2026-12-01 10:30 로컬
 
@@ -106,4 +106,18 @@ test('업데이트: 버전 비교와 자동 설치 범위', async () => {
   assert.equal(newer('0.1.9', '0.2.0'), false);
   assert.equal(canAutoInstall('0.2.0', '0.3.0'), true);
   assert.equal(canAutoInstall('0.9.0', '1.0.0'), false);
+});
+
+test('slimEvent: 필요한 필드만, 시각과 종일 모두 문자열', () => {
+  const timed = {
+    id: 'a1', summary: '회의', htmlLink: 'https://x', etag: '"1"', creator: { email: 'me' },
+    start: { dateTime: '2026-12-24T14:00:00+09:00', timeZone: 'Asia/Seoul' },
+    end: { dateTime: '2026-12-24T15:00:00+09:00', timeZone: 'Asia/Seoul' },
+    location: '3층', _cal: '업무',
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(slimEvent(timed))), {
+    id: 'a1', summary: '회의', start: '2026-12-24T14:00:00+09:00', end: '2026-12-24T15:00:00+09:00', location: '3층', cal: '업무',
+  });
+  const allDay = { id: 'b2', summary: '휴가', start: { date: '2026-12-24' }, end: { date: '2026-12-27' } };
+  assert.deepEqual(JSON.parse(JSON.stringify(slimEvent(allDay))), { id: 'b2', summary: '휴가', start: '2026-12-24', end: '2026-12-27' });
 });

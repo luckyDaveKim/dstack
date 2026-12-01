@@ -25,7 +25,8 @@ const HELP = `gtask: Google Tasks를 터미널에서 읽고 쓰기
 공통 옵션:
   -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GTASK_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
   -l, --list <id|이름>  대상 목록 (기본: 기본 목록, 환경변수 GTASK_LIST). list에서는 여러 번 줄 수 있음
-  --json                API 응답을 JSON 그대로 출력 (크다. 꼭 필요할 때만)
+  --json                JSON 한 줄로 출력 (필요한 필드만)
+  --raw                 API 응답을 JSON 그대로 출력 (크다. 꼭 필요할 때만)
 
 list 필터:
   today    오늘까지 (지난 것 포함)     week     7일 안 (지난 것 포함)
@@ -52,6 +53,7 @@ const COMMON = {
   account: { type: 'string', short: 'a' },
   list: { type: 'string', short: 'l', multiple: true },
   json: { type: 'boolean' },
+  raw: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };
 
@@ -113,6 +115,7 @@ async function main(argv) {
     process.stdout.write(HELP);
     return;
   }
+  if (values.raw) values.json = true;
   setAccount(values.account ?? process.env.GTASK_ACCOUNT);
   await fn(positionals, values);
 }

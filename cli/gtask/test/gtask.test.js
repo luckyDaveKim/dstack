@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dueFilter, fromDue, parseDate, toDue } from '../src/dates.js';
-import { orderTasks, taskLine } from '../src/commands.js';
+import { orderTasks, slimTask, taskLine } from '../src/commands.js';
 import { emailFromIdToken } from '../src/auth.js';
 
 const NOW = new Date(2026, 11, 1, 10, 30); // 2026-12-01 (화) 10:30 로컬
@@ -90,4 +90,11 @@ test('업데이트: 버전 비교와 자동 설치 범위', async () => {
   assert.equal(newer('0.2.0', '0.2.0'), false);
   assert.equal(canAutoInstall('0.2.0', '0.3.0'), true);
   assert.equal(canAutoInstall('0.9.0', '1.0.0'), false);
+});
+
+test('slimTask: 필요한 필드만, 끝낸 일에만 done', () => {
+  const open = { kind: 'tasks#task', id: 't1', etag: '"e"', selfLink: 'https://x', title: '장보기', status: 'needsAction', due: '2026-12-24T00:00:00.000Z', position: '0001', _list: '집' };
+  assert.deepEqual(JSON.parse(JSON.stringify(slimTask(open))), { id: 't1', title: '장보기', due: '2026-12-24', list: '집' });
+  const done = { id: 't2', title: '보고서', status: 'completed', completed: '2026-12-01T01:00:00.000Z', notes: '메모', parent: 't1' };
+  assert.deepEqual(JSON.parse(JSON.stringify(slimTask(done))), { id: 't2', title: '보고서', done: true, notes: '메모', parent: 't1' });
 });

@@ -89,7 +89,9 @@ gtask clear                             # 끝낸 일을 목록에서 숨김 (지
 
 `add`, `update`는 `만듦: [ ] 보고서 쓰기 ~12-04 #<id>` 한 줄을 찍습니다.
 
-`--json`을 붙이면 API 응답을 그대로 출력합니다. 스크립트나 `jq`와 엮을 때만 쓰세요.
+`--json`을 붙이면 `id`, `title`, `done`, `due`(`YYYY-MM-DD`), `notes`, `parent`, `list`만 JSON 한 줄로 찍습니다. `done`은 끝낸 일에만 `true`로 붙습니다.
+
+`--raw`를 붙이면 API 응답을 그대로 찍습니다. 다른 필드가 꼭 필요할 때만 쓰세요.
 
 ### 날짜 표현
 

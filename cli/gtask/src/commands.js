@@ -6,7 +6,21 @@ import { dueFilter, fromDue, parseDate, startOfDay, toDue, ymd } from './dates.j
 const DEFAULT_LIST = process.env.GTASK_LIST || '@default';
 
 const out = (s = '') => process.stdout.write(s + '\n');
-const json = (v) => out(JSON.stringify(v, null, 2));
+// --json 은 필요한 필드만 한 줄로, --raw 는 API 응답을 그대로 찍는다.
+const json = (v, opts, slim) =>
+  out(opts.raw ? JSON.stringify(v, null, 2) : JSON.stringify(slim ? (Array.isArray(v) ? v.map(slim) : slim(v)) : v));
+
+// due 는 "YYYY-MM-DD", done 은 끝낸 일에만 true.
+export const slimTask = (t) => ({
+  id: t.id,
+  title: t.title,
+  done: t.status === 'completed' || undefined,
+  due: fromDue(t.due),
+  notes: t.notes,
+  parent: t.parent,
+  list: t._list,
+});
+const slimList = (l) => ({ id: l.id, title: l.title });
 
 // --list 값은 목록 id 또는 이름. 이름이면 목록에서 찾는다.
 async function resolveLists(names) {
@@ -101,7 +115,7 @@ export async function cmdAuth(_pos, opts) {
 
 export async function cmdAccounts(_pos, opts) {
   const accounts = await listAccounts();
-  if (opts.json) return json(accounts);
+  if (opts.json) return json(accounts, opts);
   if (!accounts.length) return out('로그인한 계정 없음. `gtask auth` 로 로그인하세요.');
   for (const a of accounts) {
     const mark = a.name === currentAccount() ? '*' : '';
@@ -114,12 +128,12 @@ export async function cmdLists([sub, ...rest], opts) {
     const title = rest.join(' ');
     if (!title) throw new Error('사용법: gtask lists add <이름>');
     const created = await api.insertTaskList(title);
-    if (opts.json) return json(created);
+    if (opts.json) return json(created, opts, slimList);
     return out(`만듦: ${created.title} ${created.id}`);
   }
   if (sub) throw new Error(`모르는 하위 명령입니다: lists ${sub} (gtask lists 또는 gtask lists add <이름>)`);
   const [lists, def] = await Promise.all([api.listTaskLists(), api.getTaskList('@default')]);
-  if (opts.json) return json(lists);
+  if (opts.json) return json(lists, opts, slimList);
   for (const l of lists) out(`${l.id === def.id ? '*' : ''}${l.title} ${l.id}`);
 }
 
@@ -136,7 +150,7 @@ export async function cmdList(pos, opts) {
       return { list: l, tasks };
     }),
   );
-  if (opts.json) return json(results.flatMap((r) => r.tasks.map((t) => ({ ...t, _list: r.list.title }))));
+  if (opts.json) return json(results.flatMap((r) => r.tasks.map((t) => ({ ...t, _list: r.list.title }))), opts, slimTask);
   const many = results.length > 1;
   let shown = 0;
   for (const { list, tasks } of results) {
@@ -153,7 +167,7 @@ export async function cmdList(pos, opts) {
 export async function cmdShow([id], opts) {
   if (!id) throw new Error('사용법: gtask show <id>');
   const t = await api.getTask(await oneList(opts.list), id);
-  if (opts.json) return json(t);
+  if (opts.json) return json(t, opts, slimTask);
   printTask(t);
 }
 
@@ -166,7 +180,7 @@ export async function cmdAdd(pos, opts) {
     ...(opts.notes && { notes: opts.notes }),
   };
   const created = await api.insertTask(await oneList(opts.list), task, { parent: opts.parent });
-  if (opts.json) return json(created);
+  if (opts.json) return json(created, opts, slimTask);
   out(`만듦: ${taskLine(created, { showId: true })}`);
 }
 
@@ -178,7 +192,7 @@ export async function cmdUpdate([id], opts) {
   if (opts.due !== undefined) patch.due = dueValue(opts.due);
   if (!Object.keys(patch).length) throw new Error('바꿀 내용이 없습니다. --title, --due, --notes 같은 옵션을 주세요.');
   const updated = await api.patchTask(await oneList(opts.list), id, patch);
-  if (opts.json) return json(updated);
+  if (opts.json) return json(updated, opts, slimTask);
   out(`고침: ${taskLine(updated, { showId: true })}`);
 }
 
@@ -188,7 +202,7 @@ async function setStatus(ids, opts, done) {
   const patch = done ? { status: 'completed' } : { status: 'needsAction', completed: null };
   const results = [];
   for (const id of ids) results.push(await api.patchTask(listId, id, patch));
-  if (opts.json) return json(results);
+  if (opts.json) return json(results, opts, slimTask);
   for (const t of results) out(`${done ? '끝냄' : '되돌림'}: ${t.title || t.id}`);
 }
 
