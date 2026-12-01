@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import * as c from '../src/commands.js';
+import { setAccount } from '../src/auth.js';
 
 const HELP = `gcal: Google Calendar를 터미널에서 읽고 쓰기
 
 사용법:
   gcal auth [--credentials <client_secret.json>]   로그인 (처음 한 번)
   gcal auth --logout                               저장한 토큰 지우기
+  gcal accounts                                    로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
   gcal calendars                                   캘린더 목록
   gcal list [today|tomorrow|week|<날짜>]           일정 보기 (기본: 오늘)
       [--days N] [--from <언제>] [--to <언제>] [-q <검색어>] [--all] [--ids]
@@ -18,6 +20,7 @@ const HELP = `gcal: Google Calendar를 터미널에서 읽고 쓰기
   gcal delete <id> [--yes]
 
 공통 옵션:
+  -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GCAL_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
   --cal <id|이름>   대상 캘린더 (기본: primary, 환경변수 GCAL_CALENDAR). list에서는 여러 번 줄 수 있음
   --json            API 응답을 JSON 그대로 출력 (크다. 꼭 필요할 때만)
 
@@ -30,6 +33,7 @@ list는 id를 숨깁니다. 고치거나 지울 일정은 --ids (또는 -q 와 �
 `;
 
 const COMMON = {
+  account: { type: 'string', short: 'a' },
   cal: { type: 'string', multiple: true },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
@@ -46,6 +50,7 @@ const EVENT_FIELDS = {
 
 const COMMANDS = {
   auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' } }],
+  accounts: [c.cmdAccounts, {}],
   calendars: [c.cmdCalendars, {}],
   list: [c.cmdList, {
     from: { type: 'string' }, to: { type: 'string' }, days: { type: 'string' },
@@ -58,8 +63,17 @@ const COMMANDS = {
 };
 const ALIASES = { ls: 'list', cals: 'calendars', rm: 'delete', new: 'add', edit: 'update', login: 'auth' };
 
+// `gcal -a work list` 처럼 명령 앞에 온 계정 옵션을 명령 뒤로 옮긴다.
+function hoistAccount(argv) {
+  const m = argv[0]?.match(/^(?:-a|--account)(?:=(.*))?$/);
+  if (!m) return argv;
+  return m[1] !== undefined
+    ? [...argv.slice(1), `--account=${m[1]}`]
+    : [...argv.slice(2), '--account', argv[1] ?? ''];
+}
+
 async function main(argv) {
-  const [name, ...rest] = argv;
+  const [name, ...rest] = hoistAccount(argv);
   if (!name || name === 'help' || name === '-h' || name === '--help') {
     process.stdout.write(HELP);
     return;
@@ -77,6 +91,7 @@ async function main(argv) {
     process.stdout.write(HELP);
     return;
   }
+  setAccount(values.account ?? process.env.GCAL_ACCOUNT);
   await fn(positionals, values);
 }
 

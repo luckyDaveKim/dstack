@@ -1,12 +1,24 @@
 {
   "name": "@dstack-cli/gcal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Google Calendar를 터미널에서 읽고 쓰는 CLI",
-  "keywords": ["google-calendar", "gcal", "cli", "calendar"],
+  "keywords": [
+    "google-calendar",
+    "gcal",
+    "cli",
+    "calendar"
+  ],
   "type": "module",
-  "bin": { "gcal": "bin/gcal.js" },
-  "files": ["bin/", "src/"],
-  "engines": { "node": ">=20" },
+  "bin": {
+    "gcal": "bin/gcal.js"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node --test"
   },
@@ -16,6 +28,8 @@
     "directory": "cli/gcal"
   },
   "homepage": "https://github.com/luckyDaveKim/dstack/tree/main/cli/gcal#readme",
-  "publishConfig": { "access": "public" },
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT"
 }

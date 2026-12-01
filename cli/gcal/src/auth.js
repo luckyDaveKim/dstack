@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,7 +11,23 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 export const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gcal');
 const CREDENTIALS = join(CONFIG_DIR, 'credentials.json');
-const TOKEN = join(CONFIG_DIR, 'token.json');
+
+// 계정마다 토큰을 따로 둔다. default는 예전부터 쓰던 token.json, 나머지는 token.<이름>.json.
+export const DEFAULT_ACCOUNT = 'default';
+let account = DEFAULT_ACCOUNT;
+
+export function setAccount(name) {
+  if (!name) return;
+  if (!/^[\w.-]+$/.test(name)) throw new Error(`계정 이름에는 영문, 숫자, _ . - 만 쓸 수 있습니다: ${name}`);
+  account = name;
+}
+
+export const currentAccount = () => account;
+
+const authHint = () => (account === DEFAULT_ACCOUNT ? 'gcal auth' : `gcal auth --account ${account}`);
+
+const tokenPath = (name = account) =>
+  join(CONFIG_DIR, name === DEFAULT_ACCOUNT ? 'token.json' : `token.${name}.json`);
 
 async function readJson(path) {
   try {
@@ -123,7 +139,19 @@ export async function login({ credentials } = {}) {
     redirect_uri: redirectUri,
     grant_type: 'authorization_code',
   });
-  await saveToken(tok);
+  await saveToken(tok, { email: await fetchEmail(tok.access_token) });
+}
+
+// 기본 캘린더의 id가 계정 이메일이다. 실패해도 로그인은 그대로 둔다.
+async function fetchEmail(accessToken) {
+  try {
+    const res = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList/primary', {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    return res.ok ? (await res.json()).id : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function saveToken(tok, prev = {}) {
@@ -131,19 +159,38 @@ async function saveToken(tok, prev = {}) {
     access_token: tok.access_token,
     refresh_token: tok.refresh_token || prev.refresh_token,
     expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000,
+    email: prev.email,
   };
-  await writeSecret(TOKEN, data);
+  await writeSecret(tokenPath(), data);
   return data;
 }
 
 export async function logout() {
-  await rm(TOKEN, { force: true });
+  await rm(tokenPath(), { force: true });
+}
+
+// 로그인한 계정 목록: [{ name, email }]
+export async function listAccounts() {
+  let files;
+  try {
+    files = await readdir(CONFIG_DIR);
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+  const names = files
+    .map((f) => (f === 'token.json' ? DEFAULT_ACCOUNT : f.match(/^token\.(.+)\.json$/)?.[1]))
+    .filter(Boolean)
+    .sort((a, b) => (a === DEFAULT_ACCOUNT ? -1 : b === DEFAULT_ACCOUNT ? 1 : a.localeCompare(b)));
+  return Promise.all(names.map(async (name) => ({ name, email: (await readJson(tokenPath(name)))?.email })));
 }
 
 // 유효한 access token을 돌려준다. 만료가 1분 안쪽이거나 force면 refresh token으로 새로 받는다.
 export async function getAccessToken({ force = false } = {}) {
-  const tok = await readJson(TOKEN);
-  if (!tok?.refresh_token) throw new Error('로그인 정보가 없습니다. `gcal auth` 를 먼저 실행하세요.');
+  const tok = await readJson(tokenPath());
+  if (!tok?.refresh_token) {
+    throw new Error(`${account} 계정의 로그인 정보가 없습니다. \`${authHint()}\` 를 먼저 실행하세요.`);
+  }
   if (!force && tok.expires_at - Date.now() > 60_000) return tok.access_token;
   const client = await loadClient();
   const fresh = await postToken({
@@ -152,7 +199,7 @@ export async function getAccessToken({ force = false } = {}) {
     refresh_token: tok.refresh_token,
     grant_type: 'refresh_token',
   }).catch((e) => {
-    throw new Error(`${e.message}\n로그인이 만료되었을 수 있습니다. \`gcal auth\` 를 다시 실행하세요.`);
+    throw new Error(`${e.message}\n로그인이 만료되었을 수 있습니다. \`${authHint()}\` 를 다시 실행하세요.`);
   });
   return (await saveToken(fresh, tok)).access_token;
 }

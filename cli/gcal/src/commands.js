@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import * as api from './api.js';
-import { login, logout, CONFIG_DIR } from './auth.js';
+import { currentAccount, listAccounts, login, logout } from './auth.js';
 import { addDays, hm, parseDuration, parseRange, parseWhen, parseYmd, rfc3339, ymd } from './time.js';
 
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -125,13 +125,25 @@ function printEvent(ev) {
 // ---------- 명령 ----------
 
 export async function cmdAuth(_pos, opts) {
+  const name = currentAccount();
   if (opts.logout) {
     await logout();
-    out('로그아웃했습니다.');
+    out(`${name} 계정에서 로그아웃했습니다.`);
     return;
   }
   await login({ credentials: opts.credentials });
-  out(`로그인했습니다. 토큰은 ${CONFIG_DIR} 에 있습니다.`);
+  const me = (await listAccounts()).find((a) => a.name === name);
+  out(`${name} 계정으로 로그인했습니다${me?.email ? ` (${me.email})` : ''}.`);
+}
+
+export async function cmdAccounts(_pos, opts) {
+  const accounts = await listAccounts();
+  if (opts.json) return json(accounts);
+  if (!accounts.length) return out('로그인한 계정 없음. `gcal auth` 로 로그인하세요.');
+  for (const a of accounts) {
+    const mark = a.name === currentAccount() ? '*' : '';
+    out(`${mark}${a.name}${a.email ? ` ${a.email}` : ''}`);
+  }
 }
 
 export async function cmdCalendars(_pos, opts) {

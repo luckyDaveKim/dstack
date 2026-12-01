@@ -89,14 +89,29 @@ gcal delete <id>                        # 확인 후 지움. --yes 로 건너뜀
 export GCAL_CALENDAR=업무
 ```
 
+### 여러 계정
+
+Google 계정을 여러 개 등록해 두고 골라 쓸 수 있습니다. 계정 이름은 마음대로 정하면 되고, 처음 `auth`하는 이름이면 새 계정으로 추가됩니다.
+
+```sh
+gcal auth --account work        # work 계정으로 로그인 (추가)
+gcal accounts                   # 로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+gcal -a work list week          # work 계정의 일정
+gcal -a work auth --logout      # work 계정만 로그아웃
+export GCAL_ACCOUNT=work        # 기본으로 쓸 계정 바꾸기
+```
+
+`--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다. OAuth 클라이언트는 모든 계정이 함께 쓰므로, 동의 화면이 "테스트" 상태라면 추가할 계정을 테스트 사용자로 등록해 두세요.
+
 ## 파일
 
 | 경로 | 내용 |
 | --- | --- |
 | `~/.config/gcal/credentials.json` | OAuth 클라이언트 (`gcal auth --credentials`가 복사) |
-| `~/.config/gcal/token.json` | access token, refresh token |
+| `~/.config/gcal/token.json` | `default` 계정의 access token, refresh token, 이메일 |
+| `~/.config/gcal/token.<이름>.json` | 다른 계정의 토큰 |
 
-`XDG_CONFIG_HOME`이 있으면 그 아래 `gcal/`을 씁니다. `gcal auth --logout`은 토큰만 지웁니다.
+`XDG_CONFIG_HOME`이 있으면 그 아래 `gcal/`을 씁니다. `gcal auth --logout`은 그 계정의 토큰만 지웁니다.
 
 ## 개발
 
