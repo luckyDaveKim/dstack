@@ -23,8 +23,8 @@ const HELP = `gcal: Google Calendar를 터미널에서 읽고 쓰기
 공통 옵션:
   -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GCAL_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
   --cal <id|이름>   대상 캘린더 (기본: primary, 환경변수 GCAL_CALENDAR). list에서는 여러 번 줄 수 있음
-  --json            JSON 한 줄로 출력 (필요한 필드만)
-  --raw             API 응답을 JSON 그대로 출력 (크다. 꼭 필요할 때만)
+  --json            API 응답을 JSON 한 줄로 출력
+  --raw             --json과 같은 내용을 들여쓰기 해서 출력
 
 list는 id를 숨깁니다. 고치거나 지울 일정은 --ids (또는 -q 와 함께) 로 id를 확인하세요.
 

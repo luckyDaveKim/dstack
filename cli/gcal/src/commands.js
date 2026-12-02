@@ -7,21 +7,8 @@ const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const DEFAULT_CAL = process.env.GCAL_CALENDAR || 'primary';
 
 const out = (s = '') => process.stdout.write(s + '\n');
-// --json 은 필요한 필드만 한 줄로, --raw 는 API 응답을 그대로 찍는다.
-const json = (v, opts, slim) =>
-  out(opts.raw ? JSON.stringify(v, null, 2) : JSON.stringify(slim ? (Array.isArray(v) ? v.map(slim) : slim(v)) : v));
-
-// 종일 일정은 start/end 가 "YYYY-MM-DD", 시각 일정은 RFC3339 문자열이다. end 는 API 그대로 (종일이면 다음 날).
-export const slimEvent = (ev) => ({
-  id: ev.id,
-  summary: ev.summary,
-  start: ev.start?.dateTime ?? ev.start?.date,
-  end: ev.end?.dateTime ?? ev.end?.date,
-  location: ev.location,
-  description: ev.description,
-  cal: ev._cal,
-});
-const slimCalendar = (c) => ({ id: c.id, summary: c.summary, accessRole: c.accessRole, primary: c.primary });
+// --json 은 API 응답을 한 줄로, --raw 는 같은 내용을 들여쓰기 해서 찍는다.
+const json = (v, opts) => out(JSON.stringify(v, null, opts.raw ? 2 : undefined));
 
 // --cal 값은 캘린더 id 또는 이름. 이름이면 캘린더 목록에서 찾는다.
 async function resolveCalendars(names) {
@@ -162,7 +149,7 @@ export async function cmdAccounts(_pos, opts) {
 
 export async function cmdCalendars(_pos, opts) {
   const cals = await api.listCalendars();
-  if (opts.json) return json(cals, opts, slimCalendar);
+  if (opts.json) return json(cals, opts);
   for (const c of cals) {
     const mark = c.primary ? '*' : '';
     out(`${mark}${c.summary} (${c.accessRole}) ${c.id}`);
@@ -183,14 +170,14 @@ export async function cmdList(pos, opts) {
     ),
   );
   const events = lists.flat().sort((a, b) => eventStart(a) - eventStart(b));
-  if (opts.json) return json(events, opts, slimEvent);
+  if (opts.json) return json(events, opts);
   printEvents(events, { showCal: cals.length > 1, showId: opts.ids });
 }
 
 export async function cmdShow([id], opts) {
   if (!id) throw new Error('사용법: gcal show <id>');
   const ev = await api.getEvent(await oneCalendar(opts.cal), id);
-  if (opts.json) return json(ev, opts, slimEvent);
+  if (opts.json) return json(ev, opts);
   printEvent(ev);
 }
 
@@ -207,7 +194,7 @@ export async function cmdAdd(pos, opts) {
     ...(opts.desc && { description: opts.desc }),
   };
   const created = await api.insertEvent(await oneCalendar(opts.cal), ev);
-  if (opts.json) return json(created, opts, slimEvent);
+  if (opts.json) return json(created, opts);
   printDone('만듦', created);
 }
 
@@ -239,7 +226,7 @@ export async function cmdUpdate([id], opts) {
   }
   if (!Object.keys(patch).length) throw new Error('바꿀 내용이 없습니다. --title, --start 같은 옵션을 주세요.');
   const updated = await api.patchEvent(calId, id, patch);
-  if (opts.json) return json(updated, opts, slimEvent);
+  if (opts.json) return json(updated, opts);
   printDone('고침', updated);
 }
 

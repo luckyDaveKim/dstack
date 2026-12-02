@@ -25,8 +25,8 @@ const HELP = `gtask: Google Tasks를 터미널에서 읽고 쓰기
 공통 옵션:
   -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GTASK_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
   -l, --list <id|이름>  대상 목록 (기본: 기본 목록, 환경변수 GTASK_LIST). list에서는 여러 번 줄 수 있음
-  --json                JSON 한 줄로 출력 (필요한 필드만)
-  --raw                 API 응답을 JSON 그대로 출력 (크다. 꼭 필요할 때만)
+  --json                API 응답을 JSON 한 줄로 출력
+  --raw                 --json과 같은 내용을 들여쓰기 해서 출력
 
 list 필터:
   today    오늘까지 (지난 것 포함)     week     7일 안 (지난 것 포함)
