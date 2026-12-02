@@ -9,7 +9,7 @@ async function get(path, query = {}) {
     if (v === undefined) continue;
     for (const one of [v].flat()) url.searchParams.append(k, String(one));
   }
-  const send = async (token) => fetch(url, { headers: { authorization: `Bearer ${token}` } });
+  const send = async (token) => fetch(url, { method: 'GET', headers: { authorization: `Bearer ${token}` } });
 
   let res = await send(await getAccessToken());
   if (res.status === 401) res = await send(await getAccessToken({ force: true }));
@@ -26,12 +26,19 @@ async function get(path, query = {}) {
 
 const enc = encodeURIComponent;
 
-// 검색어에 맞는 메일 id를 최신순으로 max개까지: [{ id, threadId }]
-export async function listMessageIds({ q, max }) {
+export const listLabels = async () => (await get('/labels')).labels ?? [];
+
+// 검색어(와 라벨)에 맞는 메일 id를 최신순으로 max개까지: [{ id, threadId }]
+export async function listMessageIds({ q, labelIds, max }) {
   const ids = [];
   let pageToken;
   do {
-    const r = await get('/messages', { q: q || undefined, maxResults: Math.min(500, max - ids.length), pageToken });
+    const r = await get('/messages', {
+      q: q || undefined,
+      labelIds,
+      maxResults: Math.min(500, max - ids.length),
+      pageToken,
+    });
     ids.push(...(r.messages ?? []));
     pageToken = r.nextPageToken;
   } while (pageToken && ids.length < max);

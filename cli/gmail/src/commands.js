@@ -4,10 +4,13 @@ import {
   attachments, bodyText, decodeEntities, findBodyPart, header, isUnread, receivedAt, rfc3339, senderName,
   sizeText, whenText,
 } from './mail.js';
+import { parseSince } from './since.js';
 
 export const DEFAULT_MAX = 20;
 
-const out = (s = '') => process.stdout.write(s + '\n');
+// 테스트가 출력을 받아 볼 수 있게 한 곳으로 모은다.
+export const io = { write: (s) => process.stdout.write(s) };
+const out = (s = '') => io.write(s + '\n');
 // --json 은 필요한 필드만 한 줄로, --raw 는 API 응답을 그대로 찍는다.
 const json = (v, opts, slim) =>
   out(opts.raw ? JSON.stringify(v, null, 2) : JSON.stringify(slim ? (Array.isArray(v) ? v.map(slim) : slim(v)) : v));
@@ -23,6 +26,14 @@ export const slimMessage = (m) => ({
   unread: isUnread(m) || undefined,
 });
 
+// list --body 용: 목록 필드에 받는 사람, 참조, 본문(text)을 더한다.
+export const slimBodyMessage = (m) => ({
+  ...slimMessage(m),
+  to: header(m, 'To'),
+  cc: header(m, 'Cc'),
+  text: m._body,
+});
+
 // show 용: 목록 필드에 받는 사람, 라벨, 첨부, 본문을 더한다. snippet 은 본문과 겹쳐서 뺀다.
 export const slimFullMessage = (m) => {
   const files = attachments(m.payload);
@@ -34,6 +45,7 @@ export const slimFullMessage = (m) => {
     labels: m.labelIds,
     attachments: files.length ? files : undefined,
     body: m._body,
+    text: m._body,
   };
 };
 
@@ -59,6 +71,30 @@ async function loadBody(m) {
   let data = part.body?.data;
   if (!data && part.body?.attachmentId) data = (await api.getAttachment(m.id, part.body.attachmentId)).data;
   return bodyText(part, data);
+}
+
+// -l 값을 labelIds로. 안 주거나 all이면 라벨로 거르지 않는다 (0.1.0과 같이 스팸, 휴지통만 빠진다).
+export async function resolveLabel(input, listLabels = api.listLabels) {
+  if (!input || input.toLowerCase() === 'all') return undefined;
+  if (input.toUpperCase() === 'INBOX') return ['INBOX'];
+  const labels = await listLabels();
+  const lower = input.toLowerCase();
+  const hit =
+    labels.find((l) => l.id === input) ??
+    labels.find((l) => l.id.toLowerCase() === lower) ??
+    labels.find((l) => l.name.toLowerCase() === lower);
+  if (!hit) {
+    const names = labels.map((l) => l.name).sort().join(', ');
+    throw new Error(`라벨을 찾지 못했습니다: "${input}"\n있는 라벨: ${names}`);
+  }
+  return [hit.id];
+}
+
+// 검색어에 since를 after:<초>로 붙인다. 받아 온 뒤 internalDate로 한 번 더 거른다.
+export function buildQuery(words, since) {
+  const parts = words ? [words] : [];
+  if (since) parts.push(`after:${Math.floor(since.getTime() / 1000)}`);
+  return parts.join(' ');
 }
 
 export function printMessage(m, { now = new Date() } = {}) {
@@ -101,12 +137,26 @@ export async function cmdAccounts(_pos, opts) {
 }
 
 export async function cmdList(pos, opts) {
-  const q = [...pos, opts.query].filter(Boolean).join(' ');
-  const ids = await api.listMessageIds({ q, max: parseMax(opts.max) });
-  const messages = await api.mapLimit(ids, 10, ({ id }) => api.getMessageMeta(id));
-  if (opts.json) return json(messages, opts, slimMessage);
+  const max = parseMax(opts.max);
+  const since = opts.since ? parseSince(opts.since) : undefined;
+  const labelIds = await resolveLabel(opts.label);
+  const q = buildQuery([...pos, opts.query].filter(Boolean).join(' '), since);
+  const ids = await api.listMessageIds({ q, labelIds, max });
+  const get = opts.body
+    ? async ({ id }) => {
+      const m = await api.getMessage(id);
+      if (!opts.raw) m._body = await loadBody(m);
+      return m;
+    }
+    : ({ id }) => api.getMessageMeta(id);
+  const messages = (await api.mapLimit(ids, 10, get))
+    .filter((m) => !since || Number(m.internalDate) >= since.getTime());
+  if (opts.json) return json(messages, opts, opts.body ? slimBodyMessage : slimMessage);
   if (!messages.length) return out('메일 없음');
-  for (const m of messages) out(messageLine(m, { showId: opts.ids }));
+  for (const m of messages) {
+    out(messageLine(m, { showId: opts.ids }));
+    if (opts.body) out((m._body || '(본문 없음)') + '\n');
+  }
 }
 
 export async function cmdShow([id], opts) {

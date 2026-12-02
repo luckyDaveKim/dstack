@@ -53,11 +53,39 @@ gmail list is:unread                    # 안 읽은 메일
 gmail list "from:boss@example.com subject:보고"
 gmail list -q "after:2026/12/01 has:attachment"
 gmail list in:inbox --ids               # 본문을 볼 메일의 id 찾기
+gmail list -l INBOX                     # 받은편지함 라벨의 메일만
+gmail list -l 프로젝트                  # 내가 만든 라벨 (이름이나 id)
+gmail list --since 7d                   # 최근 7일 동안 받은 메일
+gmail list --since 2026-12-01 --body    # 12월 1일 0시 이후, 본문까지
 
 gmail show <id>                         # 메일 한 통 본문
 ```
 
 검색어는 Gmail 검색창에 쓰는 것과 같습니다 (`is:unread`, `in:inbox`, `from:`, `to:`, `subject:`, `after:2026/12/01`, `before:`, `newer_than:7d`, `has:attachment`, `label:` 등). 위치 인자와 `-q`를 함께 주면 둘을 이어 붙여 검색합니다.
+
+### list 옵션
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `-n, --max <개수>` | 최대 몇 통 (기본 20) |
+| `-i, --ids` | 줄 끝에 `#id` 붙이기 |
+| `-l, --label <라벨>` | 이 라벨의 메일만. 라벨 이름이나 id (`INBOX`, `SENT`, 내가 만든 라벨). 안 주거나 `all`이면 라벨로 거르지 않습니다 (스팸, 휴지통을 뺀 전부) |
+| `--since <시각>` | 이 시각 이후에 받은 메일만 |
+| `--body` | 본문까지 함께. 글자 출력은 줄마다 아래에 본문을 찍습니다 |
+
+`-l`을 주지 않으면 0.1.0과 같이 스팸과 휴지통만 뺀 전부를 보여 줍니다. 기본값을 `INBOX`로 하면 `gmail list`의 결과가 줄고 `gmail list in:sent`가 비어서, 지금 쓰는 사람의 사용법이 바뀌지 않게 이렇게 정했습니다.
+
+`--since`가 받는 모양:
+
+| 모양 | 뜻 |
+| --- | --- |
+| `2026-12-01` | 그 날 0시 (로컬) |
+| `2026-12-01T09:00` | 로컬 시각. 시간대를 붙이면(`+09:00`, `Z`) 그 시간대 |
+| `2026-12-01T00:00:00Z` | 시간대가 붙은 ISO 시각 |
+| `1764547200000` | Unix 밀리초 |
+| `30m`, `12h`, `7d` | 지금부터 30분, 12시간, 7일 전 |
+
+`--since`는 검색어에 `after:<초>`를 붙여 찾고, 받아 온 뒤 받은 시각(`internalDate`)으로 한 번 더 거릅니다. `-n`보다 많이 받지는 않으니 많이 모을 때는 `-n`을 크게 주세요.
 
 ### 출력
 
@@ -89,11 +117,22 @@ gmail show <id>                         # 메일 한 통 본문
 `--json`을 붙이면 JSON 한 줄로 찍습니다.
 
 - `list`: `id`, `threadId`, `date`, `from`, `subject`, `snippet`, `unread`
-- `show`: 위 필드(`snippet` 빼고)에 `to`, `cc`, `labels`, `attachments`(`filename`, `mimeType`, `size`), `body`
+- `list --body`: 위 필드에 `to`, `cc`, `text`(본문)
+- `show`: `list` 필드(`snippet` 빼고)에 `to`, `cc`, `labels`, `attachments`(`filename`, `mimeType`, `size`), `body`, `text`. `body`와 `text`는 같은 본문입니다 (`body`는 0.1.0부터 있던 칸)
 
 `date`는 받은 시각을 로컬 시간대 RFC3339 문자열로 찍습니다. `from`, `to`, `cc`는 메일 머리글 그대로입니다. `unread`는 안 읽은 메일에만 `true`로 붙습니다.
 
-`--raw`를 붙이면 API 응답을 그대로 찍습니다. `list`는 머리글만 받은 응답(`format=metadata`), `show`는 본문이 base64로 든 전체 응답(`format=full`)입니다. 다른 필드가 꼭 필요할 때만 쓰세요.
+본문(`text`)은 text/plain 파트를 먼저 쓰고, 없으면 HTML 파트를 글자로 바꿉니다.
+
+### 다른 프로그램이 메일을 모을 때
+
+```sh
+gmail list --since <시각> --body --json -n 500
+```
+
+메일마다 바뀌지 않는 `id`, 받은 시각 `date`, 보낸 사람 `from`, 받는 사람 `to`, 제목 `subject`, 본문 `text`를 JSON 배열 한 줄로 줍니다. 마지막으로 모은 시각을 `--since`에 넣으면 그 뒤에 받은 메일만 옵니다. `-l`을 주지 않으면 받은편지함 밖의 메일(보낸 메일 등)도 옵니다. 받은편지함만 원하면 `-l INBOX`를 더합니다. `gmail show <id> --json`도 같은 칸을 줍니다.
+
+`--raw`를 붙이면 API 응답을 그대로 찍습니다. `list`는 머리글만 받은 응답(`format=metadata`, `--body`면 `format=full`), `show`는 본문이 base64로 든 전체 응답(`format=full`)입니다. 다른 필드가 꼭 필요할 때만 쓰세요.
 
 ### 여러 계정
 
@@ -146,6 +185,7 @@ npm test
 ```
 bin/gmail.js      인자 해석, 명령 분기
 src/commands.js   명령 구현, 출력
+src/since.js      --since 값 해석 (naver-mail과 같은 파일)
 src/mail.js       머리글, 주소, 본문 파트, HTML을 글자로, 첨부 해석
 src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신
 src/api.js        Gmail API v1 호출 (GET만)
