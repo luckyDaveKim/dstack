@@ -1,0 +1,345 @@
+// 읽기 전용 IMAP 클라이언트. 메일함은 EXAMINE 으로 열고 본문은 BODY.PEEK 로 읽어서
+// 서버의 메일, 플래그(읽음 표시 등)를 바꾸지 않는다. 그 밖의 명령은 보내기 전에 막는다.
+import { connect as tlsConnect } from 'node:tls';
+
+export const HOST = 'imap.naver.com';
+export const PORT = 993;
+const TIMEOUT = 30_000;
+
+// 보낼 수 있는 명령. STORE, COPY, MOVE, EXPUNGE, APPEND, SELECT, DELETE 등은 여기 없어서 보낼 수 없다.
+const ALLOWED = new Set(['CAPABILITY', 'NOOP', 'LOGIN', 'LOGOUT', 'LIST', 'EXAMINE', 'UID SEARCH', 'UID FETCH']);
+
+export function assertReadOnly(verb) {
+  if (!ALLOWED.has(verb)) throw new Error(`읽기 전용이라 보낼 수 없는 IMAP 명령입니다: ${verb}`);
+}
+
+// FETCH 항목도 확인한다. BODY[...] 는 읽으면서 \Seen 을 붙이므로 BODY.PEEK[...] 만 쓴다.
+export function assertPeek(items) {
+  if (/\b(BODY|RFC822(\.TEXT)?)(\[|\s|\)|$)/i.test(items.replace(/BODY\.PEEK\[/gi, '').replace(/RFC822\.SIZE/gi, ''))) {
+    throw new Error(`읽음 표시가 바뀌는 FETCH 항목은 쓸 수 없습니다: ${items}`);
+  }
+}
+
+// ---------- 메일함 이름 (modified UTF-7, RFC 3501 5.1.3) ----------
+
+export function encodeMailbox(name) {
+  return name.replace(/&|[^\x20-\x7e]+/g, (s) => {
+    if (s === '&') return '&-';
+    const buf = Buffer.from(s, 'utf16le').swap16();
+    return `&${buf.toString('base64').replace(/=+$/, '').replace(/\//g, ',')}-`;
+  });
+}
+
+export function decodeMailbox(name) {
+  return name.replace(/&([^-]*)-/g, (_, b64) => {
+    if (!b64) return '&';
+    return Buffer.from(b64.replace(/,/g, '/'), 'base64').swap16().toString('utf16le');
+  });
+}
+
+// ---------- 응답 해석 ----------
+
+/**
+ * 버퍼 맨 앞에서 응답 하나를 떼어 낸다. 줄 끝의 {n} 은 뒤따르는 n바이트 literal 이다.
+ * 돌려주는 값: { chunks: [문자열, Buffer, 문자열, ...], rest } 또는 아직 다 오지 않았으면 null.
+ */
+export function takeResponse(buf) {
+  const chunks = [];
+  let pos = 0;
+  for (;;) {
+    const eol = buf.indexOf('\r\n', pos);
+    if (eol < 0) return null;
+    const line = buf.subarray(pos, eol).toString('utf8');
+    const m = line.match(/\{(\d+)\+?\}$/);
+    if (!m) {
+      chunks.push(line);
+      return { chunks, rest: buf.subarray(eol + 2) };
+    }
+    const size = Number(m[1]);
+    const start = eol + 2;
+    if (buf.length < start + size) return null;
+    chunks.push(line.slice(0, -m[0].length));
+    chunks.push(Buffer.from(buf.subarray(start, start + size)));
+    pos = start + size;
+  }
+}
+
+/**
+ * 응답 조각을 토큰으로 바꾼다: 문자열(atom, quoted), Buffer(literal), null(NIL), 배열(괄호).
+ * "BODY[HEADER.FIELDS (FROM)]" 처럼 대괄호 안의 공백과 괄호는 atom 의 일부로 본다.
+ */
+export function tokenize(chunks) {
+  const root = [];
+  const stack = [root];
+  const top = () => stack[stack.length - 1];
+  for (const chunk of chunks) {
+    if (Buffer.isBuffer(chunk)) {
+      top().push(chunk);
+      continue;
+    }
+    let i = 0;
+    while (i < chunk.length) {
+      const ch = chunk[i];
+      if (ch === ' ') {
+        i++;
+      } else if (ch === '(') {
+        const list = [];
+        top().push(list);
+        stack.push(list);
+        i++;
+      } else if (ch === ')') {
+        if (stack.length > 1) stack.pop();
+        i++;
+      } else if (ch === '"') {
+        let s = '';
+        i++;
+        while (i < chunk.length && chunk[i] !== '"') {
+          if (chunk[i] === '\\') i++;
+          s += chunk[i++] ?? '';
+        }
+        i++;
+        top().push(s);
+      } else {
+        let s = '';
+        let depth = 0;
+        while (i < chunk.length) {
+          const c = chunk[i];
+          if (c === '[') depth++;
+          else if (c === ']') depth--;
+          else if (depth <= 0 && (c === ' ' || c === '(' || c === ')')) break;
+          s += c;
+          i++;
+        }
+        top().push(s.toUpperCase() === 'NIL' ? null : s);
+      }
+    }
+  }
+  return root;
+}
+
+// 보낼 문자열. 짧은 ASCII 는 quoted, 나머지(한글, 줄바꿈 등)는 literal 로 보낸다.
+export function str(value) {
+  const s = String(value);
+  if (/^[\x20-\x7e]*$/.test(s) && s.length < 1000) return `"${s.replace(/[\\"]/g, '\\$&')}"`;
+  return { literal: Buffer.from(s, 'utf8') };
+}
+
+const asText = (v) => (Buffer.isBuffer(v) ? v.toString('utf8') : v ?? '');
+
+// "* 3 FETCH (UID 5 FLAGS (\Seen) ...)" 의 괄호 안을 { UID: '5', FLAGS: [...] } 로.
+export function fetchItems(tokens) {
+  const list = tokens[3] ?? [];
+  const items = {};
+  for (let i = 0; i + 1 < list.length; i += 2) items[String(list[i]).toUpperCase()] = list[i + 1];
+  return items;
+}
+
+// ---------- 클라이언트 ----------
+
+export class Imap {
+  constructor(socket) {
+    this.socket = socket;
+    this.buf = Buffer.alloc(0);
+    this.seq = 0;
+    this.current = null; // 지금 응답을 기다리는 명령
+    this.closed = false;
+    this.greeting = new Promise((resolve, reject) => {
+      this.onGreeting = { resolve, reject };
+    });
+    socket.on('data', (d) => this.onData(d));
+    socket.on('error', (e) => this.fail(e));
+    socket.on('close', () => this.fail(new Error('IMAP 연결이 끊겼습니다.')));
+    socket.setTimeout?.(TIMEOUT, () => {
+      this.fail(new Error(`IMAP 서버가 ${TIMEOUT / 1000}초 동안 응답하지 않습니다.`));
+      socket.destroy();
+    });
+  }
+
+  fail(err) {
+    if (this.closed) return;
+    this.closed = true;
+    this.onGreeting?.reject(err);
+    this.onGreeting = null;
+    this.current?.reject(err);
+    this.current = null;
+  }
+
+  onData(data) {
+    this.buf = Buffer.concat([this.buf, data]);
+    for (;;) {
+      const r = takeResponse(this.buf);
+      if (!r) return;
+      this.buf = r.rest;
+      this.onResponse(r.chunks);
+    }
+  }
+
+  onResponse(chunks) {
+    const first = typeof chunks[0] === 'string' ? chunks[0] : '';
+    if (this.onGreeting) {
+      const g = this.onGreeting;
+      this.onGreeting = null;
+      if (/^\* (OK|PREAUTH)/i.test(first)) g.resolve(first);
+      else g.reject(new Error(`IMAP 서버가 접속을 받지 않았습니다: ${first}`));
+      return;
+    }
+    const cur = this.current;
+    if (!cur) return;
+    if (first.startsWith('+')) {
+      cur.onContinue?.();
+      return;
+    }
+    if (first.startsWith('* ')) {
+      cur.untagged.push(chunks);
+      return;
+    }
+    if (first.startsWith(`${cur.tag} `)) {
+      this.current = null;
+      const [, status, text = ''] = first.match(/^\S+ (\S+) ?(.*)$/) ?? [];
+      if (status?.toUpperCase() === 'OK') cur.resolve({ untagged: cur.untagged, text });
+      else {
+        const err = new Error(text || status);
+        err.imapStatus = status?.toUpperCase();
+        cur.reject(err);
+      }
+    }
+  }
+
+  /**
+   * 명령을 보내고 tagged 응답까지 기다린다. parts 는 문자열 또는 { literal: Buffer }.
+   * 돌려주는 값: { untagged: [응답 조각 배열], text }
+   */
+  async command(verb, ...parts) {
+    assertReadOnly(verb);
+    if (this.closed) throw new Error('IMAP 연결이 닫혀 있습니다.');
+    if (this.current) throw new Error('IMAP 명령은 한 번에 하나만 보낼 수 있습니다.');
+    const tag = `A${++this.seq}`;
+    // literal 앞에서 끊어 보내고, 서버의 "+" 를 받은 뒤 literal 을 보낸다.
+    const segments = [[`${tag} ${verb}`]];
+    for (const p of parts) {
+      if (typeof p === 'string') segments.at(-1).push(p);
+      else {
+        segments.at(-1).push(`{${p.literal.length}}`);
+        segments.push(p.literal, []);
+      }
+    }
+    return new Promise((resolve, reject) => {
+      const cur = { tag, untagged: [], resolve, reject };
+      this.current = cur;
+      let i = 0;
+      const sendNext = () => {
+        while (i < segments.length) {
+          const seg = segments[i++];
+          if (Buffer.isBuffer(seg)) {
+            this.socket.write(seg);
+            continue;
+          }
+          // literal 바로 뒤 조각은 공백으로 이어 붙인다.
+          const text = (i > 1 && seg.length ? ' ' : '') + seg.join(' ');
+          const waits = i < segments.length;
+          // 뒤에 literal 이 오면 서버의 "+" 를 기다린다. 응답이 바로 올 수 있으니 쓰기 전에 걸어 둔다.
+          if (waits) {
+            cur.onContinue = () => {
+              cur.onContinue = null;
+              sendNext();
+            };
+          }
+          this.socket.write(`${text}\r\n`);
+          if (waits) return;
+        }
+      };
+      sendNext();
+    });
+  }
+
+  async login(user, password) {
+    try {
+      await this.command('LOGIN', str(user), str(password));
+    } catch (e) {
+      if (e.imapStatus !== 'NO' && e.imapStatus !== 'BAD') throw e;
+      throw new Error(
+        `네이버 메일 로그인 실패: ${e.message}\n` +
+        '- 아이디와 비밀번호를 확인하세요. 2단계 인증을 쓰면 애플리케이션 비밀번호를 넣어야 합니다.\n' +
+        '- 네이버 메일 > 환경설정 > POP3/IMAP 설정에서 IMAP/SMTP 사용을 "사용함"으로 켜 두어야 합니다.',
+      );
+    }
+  }
+
+  // [{ name, flags, delimiter }]
+  async listMailboxes() {
+    const { untagged } = await this.command('LIST', '""', '"*"');
+    return untagged
+      .map(tokenize)
+      .filter((t) => String(t[1]).toUpperCase() === 'LIST')
+      .map((t) => ({ flags: (t[2] ?? []).map(String), delimiter: t[3], name: decodeMailbox(asText(t[4])) }));
+  }
+
+  // 읽기 전용으로 연다. 돌려주는 값: { exists }
+  async examine(name) {
+    try {
+      const { untagged } = await this.command('EXAMINE', str(encodeMailbox(name)));
+      const exists = untagged.map((c) => String(c[0]).match(/^\* (\d+) EXISTS/i)?.[1]).find(Boolean);
+      return { exists: Number(exists ?? 0) };
+    } catch (e) {
+      if (e.imapStatus !== 'NO') throw e;
+      throw new Error(`메일함을 열지 못했습니다: "${name}" (${e.message}). naver-mail mailboxes 로 이름을 확인하세요.`);
+    }
+  }
+
+  // UID 목록 (오름차순). query 가 있으면 제목이나 보낸 사람에서 찾는다.
+  async search(query) {
+    const criteria = query ? ['OR', 'SUBJECT', str(query), 'FROM', str(query)] : ['ALL'];
+    const charset = query && !/^[\x20-\x7e]*$/.test(query) ? ['CHARSET', 'UTF-8'] : [];
+    const { untagged } = await this.command('UID SEARCH', ...charset, ...criteria);
+    const uids = [];
+    for (const c of untagged) {
+      const m = String(c[0]).match(/^\* SEARCH\b(.*)$/i);
+      if (m) uids.push(...m[1].trim().split(/\s+/).filter(Boolean).map(Number));
+    }
+    return uids.sort((a, b) => a - b);
+  }
+
+  // UID 마다 { UID, FLAGS, ... } 를 돌려준다.
+  async fetch(uids, items) {
+    if (!uids.length) return [];
+    assertPeek(items);
+    const { untagged } = await this.command('UID FETCH', uids.join(','), `(${items})`);
+    return untagged
+      .map(tokenize)
+      .filter((t) => String(t[2]).toUpperCase() === 'FETCH')
+      .map(fetchItems)
+      .filter((it) => it.UID !== undefined);
+  }
+
+  async logout() {
+    if (this.closed) return;
+    try {
+      await this.command('LOGOUT');
+    } catch {
+      // 끝낼 때 생긴 오류는 무시한다.
+    } finally {
+      this.closed = true;
+      this.socket.end?.();
+    }
+  }
+}
+
+let connector = ({ host = HOST, port = PORT } = {}) =>
+  new Promise((resolve, reject) => {
+    const socket = tlsConnect({ host, port, servername: host }, () => resolve(socket));
+    socket.once('error', reject);
+  });
+
+// 테스트에서 가짜 서버를 끼우려고 둔다.
+export function setConnector(fn) {
+  connector = fn;
+}
+
+export async function open() {
+  const socket = await connector().catch((e) => {
+    throw new Error(`${HOST}:${PORT} 에 접속하지 못했습니다: ${e.message}`);
+  });
+  const client = new Imap(socket);
+  await client.greeting;
+  return client;
+}

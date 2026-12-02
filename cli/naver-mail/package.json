@@ -1,0 +1,36 @@
+{
+  "name": "@dstack-cli/naver-mail",
+  "version": "0.1.0",
+  "description": "네이버 메일을 터미널에서 읽는 CLI (IMAP, 읽기 전용)",
+  "keywords": [
+    "naver",
+    "naver-mail",
+    "imap",
+    "cli",
+    "mail"
+  ],
+  "type": "module",
+  "bin": {
+    "naver-mail": "bin/naver-mail.js"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luckyDaveKim/dstack.git",
+    "directory": "cli/naver-mail"
+  },
+  "homepage": "https://github.com/luckyDaveKim/dstack/tree/main/cli/naver-mail#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT"
+}
