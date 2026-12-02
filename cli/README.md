@@ -11,6 +11,27 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 | [gmail](gmail/) | `@dstack-cli/gmail` | Gmail 메일을 터미널에서 읽기 (읽기 전용) |
 | [naver-mail](naver-mail/) | `@dstack-cli/naver-mail` | 네이버 메일을 터미널에서 읽기 (IMAP, 읽기 전용) |
 
+## 메일 CLI (gmail, naver-mail)
+
+두 CLI의 `list`는 같은 옵션을 더 받습니다 (0.2.0부터).
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `--since <시각>` | 이 시각 이후에 받은 메일만. `2026-12-01`, `2026-12-01T09:00`(시간대가 없으면 로컬), `2026-12-01T00:00:00Z`, Unix 밀리초, `30m`, `12h`, `7d` |
+| `--body` | 본문까지 함께 |
+| `-l, --label <라벨>` | gmail만. 이 라벨의 메일만. 안 주거나 `all`이면 라벨로 거르지 않습니다 (스팸, 휴지통을 뺀 전부) |
+
+gmail `-l`을 주지 않을 때 `INBOX`로 거르지 않는 것은 0.1.0의 `gmail list`(스팸, 휴지통을 뺀 전부)가 바뀌지 않게 하려는 것입니다. 받은편지함만 원하면 `-l INBOX`를 줍니다.
+
+### 다른 프로그램이 메일을 모을 때
+
+```sh
+gmail list --since <시각> --body --json -n 500
+naver-mail list --since <시각> --body --json -n 500
+```
+
+메일마다 바뀌지 않는 `id`, 받은 시각 `date`, 보낸 사람 `from`, 받는 사람 `to`, 제목 `subject`, 본문 `text`(text/plain을 먼저, 없으면 HTML을 글자로)를 JSON 배열 한 줄로 줍니다. `show <id> --json`도 같은 칸을 줍니다. naver-mail은 메일함 이름 `box`도 주고, `id`는 `<UIDVALIDITY>-<UID>`입니다. 0.1.0에 있던 칸은 그대로 남아 있습니다. 칸마다 자세한 뜻은 [gmail](gmail/README.md), [naver-mail](naver-mail/README.md) README를 보세요.
+
 ## 설치
 
 Node 20 이상이 필요합니다.
