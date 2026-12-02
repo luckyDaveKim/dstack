@@ -151,7 +151,7 @@ function decodeTransfer(body, encoding = '') {
   return body;
 }
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', middot: '·', copy: '©', reg: '®', hellip: '…' };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', middot: '\u00b7', copy: '©', reg: '®', hellip: '…' };
 
 // HTML 메일을 읽을 수 있는 글자로 바꾼다. 화면 모양은 버리고 줄바꿈만 살린다.
 export function htmlToText(html) {
