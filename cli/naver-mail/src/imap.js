@@ -37,6 +37,23 @@ export function decodeMailbox(name) {
   });
 }
 
+// ---------- 날짜 ----------
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// SEARCH SINCE 에 쓰는 날짜 (d-Mon-yyyy, 로컬 날짜)
+export const searchDate = (d) => `${d.getDate()}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
+
+// INTERNALDATE "01-Dec-2026 14:30:00 +0900" → Date. 못 읽으면 undefined.
+export function parseInternalDate(s) {
+  const m = String(s ?? '').trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4}) (\d{2}):(\d{2}):(\d{2}) ([+-])(\d{2})(\d{2})$/);
+  if (!m) return undefined;
+  const mon = MONTHS.findIndex((x) => x.toLowerCase() === m[2].toLowerCase());
+  if (mon < 0) return undefined;
+  const off = (m[7] === '-' ? -1 : 1) * (Number(m[8]) * 60 + Number(m[9]));
+  return new Date(Date.UTC(Number(m[3]), mon, Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6])) - off * 60_000);
+}
+
 // ---------- 응답 해석 ----------
 
 /**
@@ -274,12 +291,15 @@ export class Imap {
       .map((t) => ({ flags: (t[2] ?? []).map(String), delimiter: t[3], name: decodeMailbox(asText(t[4])) }));
   }
 
-  // 읽기 전용으로 연다. 돌려주는 값: { exists }
+  // 읽기 전용으로 연다. 돌려주는 값: { exists, uidValidity }
+  // uidValidity 는 문자열. 서버가 알려 주지 않으면 undefined.
   async examine(name) {
     try {
       const { untagged } = await this.command('EXAMINE', str(encodeMailbox(name)));
-      const exists = untagged.map((c) => String(c[0]).match(/^\* (\d+) EXISTS/i)?.[1]).find(Boolean);
-      return { exists: Number(exists ?? 0) };
+      const lines = untagged.map((c) => String(c[0]));
+      const exists = lines.map((l) => l.match(/^\* (\d+) EXISTS/i)?.[1]).find(Boolean);
+      const uidValidity = lines.map((l) => l.match(/\[UIDVALIDITY (\d+)\]/i)?.[1]).find(Boolean);
+      return { exists: Number(exists ?? 0), uidValidity };
     } catch (e) {
       if (e.imapStatus !== 'NO') throw e;
       throw new Error(`메일함을 열지 못했습니다: "${name}" (${e.message}). naver-mail mailboxes 로 이름을 확인하세요.`);
@@ -287,8 +307,14 @@ export class Imap {
   }
 
   // UID 목록 (오름차순). query 가 있으면 제목이나 보낸 사람에서 찾는다.
-  async search(query) {
-    const criteria = query ? ['OR', 'SUBJECT', str(query), 'FROM', str(query)] : ['ALL'];
+  // since(Date) 가 있으면 그 무렵 이후 메일만. SINCE 는 날짜 단위이고 서버 시간대를 따르므로
+  // 하루 넉넉히 잡는다. 정확한 시각은 부르는 쪽이 INTERNALDATE 로 다시 거른다.
+  async search(query, { since } = {}) {
+    const criteria = [
+      ...(since ? ['SINCE', searchDate(new Date(since.getTime() - 86_400_000))] : []),
+      ...(query ? ['OR', 'SUBJECT', str(query), 'FROM', str(query)] : []),
+    ];
+    if (!criteria.length) criteria.push('ALL');
     const charset = query && !/^[\x20-\x7e]*$/.test(query) ? ['CHARSET', 'UTF-8'] : [];
     const { untagged } = await this.command('UID SEARCH', ...charset, ...criteria);
     const uids = [];

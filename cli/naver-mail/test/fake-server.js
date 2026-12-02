@@ -1,5 +1,6 @@
 // 테스트용 가짜 IMAP 서버. 네트워크 없이 Duplex 스트림 하나로 클라이언트와 주고받는다.
 import { Duplex } from 'node:stream';
+import { parseInternalDate } from '../src/imap.js';
 
 const crlf = (s) => s.replace(/\r?\n/g, '\r\n');
 
@@ -8,6 +9,7 @@ export const MESSAGES = {
     {
       uid: 3,
       flags: [],
+      internal: '01-Dec-2026 14:30:00 +0900',
       raw: crlf(
         'From: =?UTF-8?B?7ZmN6ri464+Z?= <hong@naver.com>\n' +
         'To: me@naver.com\n' +
@@ -22,6 +24,7 @@ export const MESSAGES = {
     {
       uid: 2,
       flags: ['\\Seen'],
+      internal: '30-Nov-2026 09:05:00 +0900',
       raw: crlf(
         'From: news@example.com\n' +
         'Subject: Weekly news\n' +
@@ -34,6 +37,7 @@ export const MESSAGES = {
     {
       uid: 1,
       flags: ['\\Seen'],
+      internal: '29-Nov-2026 08:00:00 +0900',
       raw: crlf(
         'From: old@example.com\n' +
         'Subject: old\n' +
@@ -45,13 +49,17 @@ export const MESSAGES = {
   ],
 };
 
+// 메일함마다 UIDVALIDITY 가 다르다.
+export const UIDVALIDITY = { INBOX: '1700000000', '&xcW7NA-': '1700000099' };
+
 function headerFields(raw) {
   return raw.slice(0, raw.indexOf('\r\n\r\n') + 4);
 }
 
 export class FakeServer extends Duplex {
-  constructor({ user = 'me', password = 'pw', messages = MESSAGES } = {}) {
+  constructor({ user = 'me', password = 'pw', messages = MESSAGES, uidValidity = UIDVALIDITY } = {}) {
     super();
+    this.uidValidity = uidValidity;
     this.user = user;
     this.password = password;
     this.messages = messages;
@@ -116,9 +124,15 @@ export class FakeServer extends Duplex {
       const box = name === '&xcW7NA-' ? [] : this.messages[name];
       if (!box) return say(`${tag} NO Mailbox doesn't exist\n`);
       this.selected = box;
-      say(`* ${box.length} EXISTS\n* OK [UIDVALIDITY 1] ok\n${tag} OK [READ-ONLY] EXAMINE completed\n`);
+      say(`* ${box.length} EXISTS\n* OK [UIDVALIDITY ${this.uidValidity[name]}] ok\n${tag} OK [READ-ONLY] EXAMINE completed\n`);
     } else if (verb.startsWith('UID SEARCH')) {
       let list = this.selected;
+      // SINCE d-Mon-yyyy: 그 날(서버 시간대 +0900) 0시 이후에 받은 메일
+      const since = rest.match(/SINCE (\S+)/i)?.[1];
+      if (since) {
+        const day = parseInternalDate(`${since} 00:00:00 +0900`);
+        list = list.filter((msg) => parseInternalDate(msg.internal) >= day);
+      }
       const q = rest.match(/SUBJECT "(.*?)" FROM/)?.[1];
       if (q) {
         list = list.filter((msg) => {
@@ -131,12 +145,16 @@ export class FakeServer extends Duplex {
       const [, set, items] = rest.match(/^UID FETCH (\S+) \((.*)\)$/i);
       const uids = set.split(',').map(Number);
       for (const msg of this.selected.filter((x) => uids.includes(x.uid))) {
+        if (!/BODY\.PEEK/i.test(items)) {
+          this.push(`* ${msg.uid} FETCH (UID ${msg.uid} INTERNALDATE "${msg.internal}")\r\n`);
+          continue;
+        }
         const flags = `(${msg.flags.join(' ')})`;
         const full = /BODY\.PEEK\[\]/i.test(items);
         const body = full ? msg.raw : headerFields(msg.raw);
         const key = full ? 'BODY[]' : 'BODY[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID)]';
         const size = Buffer.byteLength(body);
-        this.push(`* ${msg.uid} FETCH (UID ${msg.uid} FLAGS ${flags} INTERNALDATE "01-Dec-2026 14:30:00 +0900" ${key} {${size}}\r\n`);
+        this.push(`* ${msg.uid} FETCH (UID ${msg.uid} FLAGS ${flags} INTERNALDATE "${msg.internal}" ${key} {${size}}\r\n`);
         this.push(body);
         this.push(')\r\n');
       }

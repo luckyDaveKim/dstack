@@ -41,12 +41,43 @@ naver-mail list -n 50                 # 50통
 naver-mail list -q 회의               # 제목이나 보낸 사람에 "회의"가 들어 있는 메일
 naver-mail list -m "Sent Messages"    # 다른 메일함
 naver-mail list -q 회의 --ids         # show 에 넘길 uid 찾기
+naver-mail list --since 7d            # 최근 7일 동안 받은 메일
+naver-mail list --since 2026-12-01 --body   # 12월 1일 0시 이후, 본문까지
 
 naver-mail show <uid>                 # 메일 한 통 본문
 naver-mail show <uid> -m "Sent Messages"
+naver-mail show 1700000000-1234       # --json 의 id 로도 연다
 ```
 
 uid는 메일함마다 따로 매겨집니다. 받은메일함이 아닌 메일은 `show`에도 `list`와 같은 `-m`을 줍니다.
+
+### list 옵션
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `-q, --query <검색어>` | 제목이나 보낸 사람에 들어 있는 메일 |
+| `-n, --limit <개수>` | 최대 몇 통 (기본 20) |
+| `-i, --ids` | 줄 끝에 `#uid` 붙이기 |
+| `--since <시각>` | 이 시각 이후에 받은 메일만 |
+| `--body` | 본문까지 함께. 글자 출력은 줄마다 아래에 본문을 찍습니다 |
+
+`--since`가 받는 모양:
+
+| 모양 | 뜻 |
+| --- | --- |
+| `2026-12-01` | 그 날 0시 (로컬) |
+| `2026-12-01T09:00` | 로컬 시각. 시간대를 붙이면(`+09:00`, `Z`) 그 시간대 |
+| `2026-12-01T00:00:00Z` | 시간대가 붙은 ISO 시각 |
+| `1764547200000` | Unix 밀리초 |
+| `30m`, `12h`, `7d` | 지금부터 30분, 12시간, 7일 전 |
+
+IMAP `SEARCH SINCE`는 날짜 단위라 하루 넉넉히 찾은 뒤, 서버가 받은 시각(`INTERNALDATE`)으로 다시 거릅니다. `-n`보다 많이 받지는 않으니 많이 모을 때는 `-n`을 크게 주세요.
+
+### 메일 id
+
+`uid`는 메일함마다 따로 매기고, 서버가 메일함의 UIDVALIDITY를 바꾸면 처음부터 다시 매깁니다. 그래서 `--json`에는 `id`(`<UIDVALIDITY>-<UID>`, 예: `1700000000-1234`)와 `box`(메일함 이름)를 함께 줍니다. 메일함과 `id`를 같이 저장해 두면 같은 메일을 다른 메일로 헷갈리지 않습니다.
+
+`show`는 `uid`(`1234`, `#1234`)와 `id`(`1700000000-1234`)를 둘 다 받습니다. `id`를 주면 지금 메일함의 UIDVALIDITY와 맞는지 보고, 다르면 오류를 냅니다. `list --ids` 줄 끝은 0.1.0처럼 `#uid`입니다.
 
 ### 출력
 
@@ -77,10 +108,20 @@ uid는 메일함마다 따로 매겨집니다. 받은메일함이 아닌 메일�
 
 `--json`을 붙이면 JSON 한 줄로 찍습니다.
 
-- `list`: `uid`, `date`(RFC3339), `from`(`이름 <주소>`), `subject`, `unread`, `mailbox`
-- `show`: 위 필드에 `to`, `cc`, `text`(본문), `attachments`(`name`, `size`)
+- `list`: `id`, `uid`, `date`(RFC3339), `from`(`이름 <주소>`), `subject`, `unread`, `mailbox`, `box`
+- `list --body`, `show`: 위 필드에 `to`, `cc`, `text`(본문), `attachments`(`name`, `size`)
 - `mailboxes`: `name`
 - `unread`는 안 읽은 메일에만 `true`로 붙습니다.
+- `id`, `box`는 0.2.0에서 더한 칸입니다. `box`는 `mailbox`와 같은 값입니다.
+- `date`는 메일의 `Date` 머리글(보낸 쪽이 적은 시각)이고, 없으면 서버가 받은 시각입니다. `--since`는 서버가 받은 시각으로 거릅니다.
+
+### 다른 프로그램이 메일을 모을 때
+
+```sh
+naver-mail list --since <시각> --body --json -n 500
+```
+
+메일마다 바뀌지 않는 `id`, 메일함 `box`, `date`, 보낸 사람 `from`, 받는 사람 `to`, 제목 `subject`, 본문 `text`를 JSON 배열 한 줄로 줍니다. 마지막으로 모은 시각을 `--since`에 넣으면 그 뒤에 받은 메일만 옵니다. 다른 메일함은 `-m`을 줍니다. `naver-mail show <id> --json`도 같은 칸을 줍니다.
 
 `--raw`를 붙이면 해석한 내용을 전부 찍습니다 (모든 헤더, HTML 본문, 플래그 등). 다른 필드가 꼭 필요할 때만 쓰세요.
 
@@ -149,6 +190,7 @@ npm test
 ```
 bin/naver-mail.js   인자 해석, 명령 분기
 src/commands.js     명령 구현, 출력
+src/since.js        --since 값 해석 (gmail과 같은 파일)
 src/imap.js         읽기 전용 IMAP 클라이언트 (TLS, literal, 메일함 이름 인코딩)
 src/mime.js         메일 원문 해석 (헤더 인코딩, charset, multipart, 첨부, HTML을 글자로)
 src/auth.js         아이디와 비밀번호 읽기, 저장

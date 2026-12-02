@@ -4,12 +4,17 @@ import {
   currentAccount, DEFAULT_ACCOUNT, getCredentials, listAccounts, removeCredentials, saveCredentials,
 } from './auth.js';
 import { bodyText, formatAddress, parseHeaders, parseMessage, splitMessage, summarize } from './mime.js';
+import { parseSince } from './since.js';
 
 const DEFAULT_MAILBOX = () => process.env.NAVER_MAIL_MAILBOX || 'INBOX';
 const DEFAULT_LIMIT = 20;
 const HEADER_FIELDS = 'FROM TO CC SUBJECT DATE MESSAGE-ID';
+const HEADER_ITEMS = `UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (${HEADER_FIELDS})]`;
+const FULL_ITEMS = 'UID FLAGS INTERNALDATE BODY.PEEK[]';
 
-const out = (s = '') => process.stdout.write(s + '\n');
+// 테스트가 출력을 받아 볼 수 있게 한 곳으로 모은다.
+export const io = { write: (s) => process.stdout.write(s) };
+const out = (s = '') => io.write(s + '\n');
 // --json 은 필요한 필드만 한 줄로, --raw 는 해석한 내용을 전부 찍는다.
 const json = (v, opts, slim) =>
   out(opts.raw ? JSON.stringify(v, null, 2) : JSON.stringify(slim ? (Array.isArray(v) ? v.map(slim) : slim(v)) : v));
@@ -36,20 +41,35 @@ const literalOf = (items, prefix) => {
   return Buffer.isBuffer(v) ? v : Buffer.from(String(v ?? ''), 'utf8');
 };
 
+// 메일함 안에서 바뀌지 않는 id. UID 는 메일함마다 따로 매기고, 서버가 UIDVALIDITY 를 바꾸면 다시 매기므로 둘을 묶는다.
+export const makeId = (uidValidity, uid) => (uidValidity ? `${uidValidity}-${uid}` : undefined);
+
+// show 에 넘긴 값: "123" (0.1.0 부터 쓰던 uid) 또는 "<UIDVALIDITY>-<UID>". 앞의 # 은 떼고 본다.
+export function parseMailId(input) {
+  const s = String(input ?? '').replace(/^#/, '');
+  if (/^\d+$/.test(s)) return { uid: Number(s) };
+  const m = s.match(/^(\d+)-(\d+)$/);
+  if (m) return { uidValidity: m[1], uid: Number(m[2]) };
+  return null;
+}
+
 /** FETCH 결과 하나 → 메일 요약. full 이면 원문(BODY[])에서 본문과 첨부도 꺼낸다. */
-export function toMail(items, mailbox, { full = false } = {}) {
+export function toMail(items, mailbox, { full = false, uidValidity } = {}) {
   const flags = (items.FLAGS ?? []).map(String);
   const raw = literalOf(items, full ? 'BODY[]' : 'BODY[HEADER');
   const parsed = full ? parseMessage(raw) : { headers: parseHeaders(splitMessage(raw).head) };
   const s = summarize(parsed.headers);
-  const internal = items.INTERNALDATE ? new Date(items.INTERNALDATE) : undefined;
+  const internal = imap.parseInternalDate(items.INTERNALDATE);
   const mail = {
+    id: makeId(uidValidity, Number(items.UID)),
     uid: Number(items.UID),
     mailbox,
+    box: mailbox,
     ...s,
-    date: s.date ?? (internal && !Number.isNaN(internal.getTime()) ? internal : undefined),
+    date: s.date ?? internal,
     unread: !flags.includes('\\Seen'),
     flags,
+    received: internal,
   };
   if (full) {
     mail.text = bodyText(parsed);
@@ -63,13 +83,16 @@ export function toMail(items, mailbox, { full = false } = {}) {
 const addrs = (list) => (list?.length ? list.map(formatAddress).join(', ') : undefined);
 
 // date 는 RFC3339, from 은 "이름 <주소>", unread 는 안 읽은 메일에만 true.
+// id 와 box 는 0.2.0 에서 더한 칸. uid, mailbox 는 0.1.0 그대로 둔다.
 export const slimMail = (m) => ({
+  id: m.id,
   uid: m.uid,
   date: m.date && rfc3339(m.date),
   from: addrs(m.from),
   subject: m.subject,
   unread: m.unread || undefined,
   mailbox: m.mailbox,
+  box: m.box,
 });
 
 export const slimMessage = (m) => ({
@@ -80,7 +103,7 @@ export const slimMessage = (m) => ({
   attachments: m.attachments?.length ? m.attachments.map(({ name, size }) => ({ name, size })) : undefined,
 });
 
-const rawMessage = (m) => ({ ...m, date: m.date && rfc3339(m.date) });
+const rawMessage = (m) => ({ ...m, date: m.date && rfc3339(m.date), received: m.received && rfc3339(m.received) });
 
 export function sizeText(n) {
   if (n < 1024) return `${n}B`;
@@ -109,6 +132,7 @@ export function listLines(mails, opts = {}) {
       day = d;
     }
     lines.push(mailLine(m, opts));
+    if (opts.body) lines.push(m.text || '(본문 없음)', '');
   }
   return lines;
 }
@@ -242,27 +266,44 @@ export async function cmdMailboxes(_pos, opts) {
 export async function cmdList(pos, opts) {
   if (pos.length) throw new Error(`검색어는 -q 로 주세요: naver-mail list -q "${pos.join(' ')}"`);
   const limit = parseLimit(opts.limit);
+  const since = opts.since ? parseSince(opts.since) : undefined;
   const mailbox = opts.mailbox || DEFAULT_MAILBOX();
   const mails = await session(async (c) => {
-    await c.examine(mailbox);
-    const uids = (await c.search(opts.query)).slice(-limit);
-    const items = await c.fetch(uids, `UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (${HEADER_FIELDS})]`);
-    return items.map((it) => toMail(it, mailbox)).sort((a, b) => b.uid - a.uid);
+    const { uidValidity } = await c.examine(mailbox);
+    let uids = await c.search(opts.query, { since });
+    if (since) {
+      // SINCE 는 날짜 단위라 서버가 받은 시각(INTERNALDATE)으로 다시 거른다.
+      const dated = await c.fetch(uids, 'UID INTERNALDATE');
+      const keep = new Set(dated
+        .filter((it) => imap.parseInternalDate(it.INTERNALDATE) >= since)
+        .map((it) => Number(it.UID)));
+      uids = uids.filter((u) => keep.has(u));
+    }
+    uids = uids.slice(-limit);
+    const items = await c.fetch(uids, opts.body ? FULL_ITEMS : HEADER_ITEMS);
+    return items.map((it) => toMail(it, mailbox, { full: opts.body, uidValidity })).sort((a, b) => b.uid - a.uid);
   });
   if (opts.raw) return json(mails.map(rawMessage), opts);
-  if (opts.json) return json(mails, opts, slimMail);
-  for (const line of listLines(mails, { showId: opts.ids })) out(line);
+  if (opts.json) return json(mails, opts, opts.body ? slimMessage : slimMail);
+  for (const line of listLines(mails, { showId: opts.ids, body: opts.body })) out(line);
 }
 
-export async function cmdShow([uid], opts) {
-  if (!uid || !/^\d+$/.test(uid)) throw new Error('사용법: naver-mail show <uid> [-m <메일함>] (uid는 list --ids 로 확인)');
+export async function cmdShow([input], opts) {
+  const want = parseMailId(input);
+  if (!want) throw new Error('사용법: naver-mail show <uid> [-m <메일함>] (uid는 list --ids 로, <UIDVALIDITY>-<UID> 모양 id는 list --json 으로 확인)');
   const mailbox = opts.mailbox || DEFAULT_MAILBOX();
   const [mail] = await session(async (c) => {
-    await c.examine(mailbox);
-    const items = await c.fetch([Number(uid)], 'UID FLAGS INTERNALDATE BODY.PEEK[]');
-    return items.filter((it) => Number(it.UID) === Number(uid)).map((it) => toMail(it, mailbox, { full: true }));
+    const { uidValidity } = await c.examine(mailbox);
+    if (want.uidValidity && uidValidity && want.uidValidity !== uidValidity) {
+      throw new Error(
+        `${mailbox} 메일함의 id가 아닙니다: ${input} (이 메일함의 UIDVALIDITY는 ${uidValidity}). ` +
+        '다른 메일함의 메일이면 -m 을 주세요. 같은 메일함이면 서버가 uid를 다시 매긴 것이니 list 로 id를 다시 확인하세요.',
+      );
+    }
+    const items = await c.fetch([want.uid], FULL_ITEMS);
+    return items.filter((it) => Number(it.UID) === want.uid).map((it) => toMail(it, mailbox, { full: true, uidValidity }));
   });
-  if (!mail) throw new Error(`메일을 찾지 못했습니다: ${uid} (메일함 ${mailbox}). uid는 메일함마다 다르니 -m 을 확인하세요.`);
+  if (!mail) throw new Error(`메일을 찾지 못했습니다: ${input} (메일함 ${mailbox}). uid는 메일함마다 다르니 -m 을 확인하세요.`);
   if (opts.raw) return json(rawMessage(mail), opts);
   if (opts.json) return json(mail, opts, slimMessage);
   for (const line of messageLines(mail)) out(line);

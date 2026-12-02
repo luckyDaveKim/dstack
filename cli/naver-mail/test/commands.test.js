@@ -73,8 +73,8 @@ test('list --json: 필요한 필드만 한 줄로', async () => {
   const lines = await run(c.cmdList, [], { json: true, limit: '2' });
   assert.equal(lines.length, 1);
   assert.deepEqual(JSON.parse(lines[0]), [
-    { uid: 3, date: '2026-12-01T14:30:00+09:00', from: '홍길동 <hong@naver.com>', subject: '회의 자료', unread: true, mailbox: 'INBOX' },
-    { uid: 2, date: '2026-11-30T09:05:00+09:00', from: 'news@example.com', subject: 'Weekly news', mailbox: 'INBOX' },
+    { id: '1700000000-3', uid: 3, date: '2026-12-01T14:30:00+09:00', from: '홍길동 <hong@naver.com>', subject: '회의 자료', unread: true, mailbox: 'INBOX', box: 'INBOX' },
+    { id: '1700000000-2', uid: 2, date: '2026-11-30T09:05:00+09:00', from: 'news@example.com', subject: 'Weekly news', mailbox: 'INBOX', box: 'INBOX' },
   ]);
 });
 
@@ -94,12 +94,14 @@ test('show: 머리와 본문', async () => {
 test('show --json, --raw', async () => {
   const [line] = await run(c.cmdShow, ['3'], { json: true });
   assert.deepEqual(JSON.parse(line), {
+    id: '1700000000-3',
     uid: 3,
     date: '2026-12-01T14:30:00+09:00',
     from: '홍길동 <hong@naver.com>',
     subject: '회의 자료',
     unread: true,
     mailbox: 'INBOX',
+    box: 'INBOX',
     to: 'me@naver.com',
     text: '안녕하세요.\n자료 보냅니다.',
   });
@@ -123,4 +125,58 @@ test('mailboxes: 열 수 없는 메일함은 빼고, 한글 이름은 풀어서'
 test('-m: 다른 메일함', async () => {
   assert.deepEqual(await run(c.cmdList, [], { mailbox: '업무' }), ['메일 없음']);
   assert.ok(sent().includes('EXAMINE "&xcW7NA-"'));
+});
+
+test('list --since: SEARCH SINCE 는 하루 넉넉히, 시각은 INTERNALDATE 로 다시 거른다', async () => {
+  assert.deepEqual(await run(c.cmdList, [], { since: '2026-11-30T09:00', ids: true }), [
+    '2026-12-01 화',
+    '14:30 홍길동: 회의 자료 안읽음 #3',
+    '2026-11-30 월',
+    '09:05 news@example.com: Weekly news #2',
+  ]);
+  const cmds = sent();
+  assert.ok(cmds.includes('UID SEARCH SINCE 29-Nov-2026'), cmds.join('\n'));
+  assert.ok(cmds.includes('UID FETCH 1,2,3 (UID INTERNALDATE)'), cmds.join('\n'));
+  assert.deepEqual(await run(c.cmdList, [], { since: '2026-12-01T14:31:00+09:00' }), ['메일 없음']);
+  assert.deepEqual(await run(c.cmdList, [], { since: '2026-11-30', query: '회의' }), ['2026-12-01 화', '14:30 홍길동: 회의 자료 안읽음']);
+  await assert.rejects(run(c.cmdList, [], { since: '어제' }), /--since/);
+});
+
+test('list --since --body --json: 다른 프로그램이 모을 모양 (show --json 과 같다)', async () => {
+  const [line] = await run(c.cmdList, [], { since: '2026-11-30T00:00:00Z', body: true, json: true });
+  const rows = JSON.parse(line);
+  const cmds = sent();
+  assert.ok(cmds.includes('UID FETCH 2,3 (UID FLAGS INTERNALDATE BODY.PEEK[])'), cmds.join('\n'));
+  assert.ok(!cmds.some((s) => /^(SELECT|STORE|UID STORE|EXPUNGE|COPY|MOVE)/.test(s) || /FETCH.*\bBODY\[/.test(s)));
+  assert.deepEqual(rows.map((m) => m.id), ['1700000000-3', '1700000000-2']);
+  assert.deepEqual(rows[0], JSON.parse((await run(c.cmdShow, ['1700000000-3'], { json: true }))[0]));
+  assert.equal(rows[0].box, 'INBOX');
+  assert.equal(rows[0].to, 'me@naver.com');
+  assert.equal(rows[0].text, '안녕하세요.\n자료 보냅니다.');
+  assert.equal(rows[1].text, 'Hello\nworld'); // text/plain 이 없으면 HTML 을 글자로
+});
+
+test('list --body: 줄마다 아래에 본문', async () => {
+  assert.deepEqual(await run(c.cmdList, [], { body: true, limit: '1' }), [
+    '2026-12-01 화', '14:30 홍길동: 회의 자료 안읽음', '안녕하세요.', '자료 보냅니다.', '',
+  ]);
+});
+
+test('show: uid, #uid, <UIDVALIDITY>-<UID> 를 모두 받고, UIDVALIDITY 가 다르면 알린다', async () => {
+  const first = await run(c.cmdShow, ['3'], {});
+  assert.deepEqual(await run(c.cmdShow, ['#3'], {}), first);
+  assert.deepEqual(await run(c.cmdShow, ['1700000000-3'], {}), first);
+  await assert.rejects(run(c.cmdShow, ['1699999999-3'], {}), /INBOX 메일함의 id가 아닙니다.*UIDVALIDITY는 1700000000/);
+  await assert.rejects(run(c.cmdShow, ['1700000000-3'], { mailbox: '업무' }), /업무 메일함의 id가 아닙니다/);
+  await assert.rejects(run(c.cmdShow, ['1700000000-99'], {}), /메일을 찾지 못했습니다: 1700000000-99/);
+  await assert.rejects(run(c.cmdShow, ['3-'], {}), /사용법/);
+});
+
+test('parseMailId, parseInternalDate', () => {
+  assert.deepEqual(c.parseMailId('12'), { uid: 12 });
+  assert.deepEqual(c.parseMailId('#1700000000-12'), { uidValidity: '1700000000', uid: 12 });
+  assert.equal(c.parseMailId('x'), null);
+  assert.equal(imap.parseInternalDate('01-Dec-2026 14:30:00 +0900').toISOString(), '2026-12-01T05:30:00.000Z');
+  assert.equal(imap.parseInternalDate(' 1-Dec-2026 00:00:00 -0130').toISOString(), '2026-12-01T01:30:00.000Z');
+  assert.equal(imap.parseInternalDate('nope'), undefined);
 });

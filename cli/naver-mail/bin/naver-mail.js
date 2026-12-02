@@ -11,9 +11,9 @@ const HELP = `naver-mail: 네이버 메일을 터미널에서 읽기 (IMAP, 읽�
   naver-mail auth --logout                저장한 정보 지우기
   naver-mail accounts                     저장한 계정 목록 (* 표시가 지금 쓰는 계정)
   naver-mail mailboxes                    메일함 목록
-  naver-mail list [-q <검색어>] [-n <개수>] [--ids]
+  naver-mail list [-q <검색어>] [-n <개수>] [--ids] [--since <시각>] [--body]
                                           최근 메일 (기본: 받은메일함 20통, 새 메일부터)
-  naver-mail show <uid>                   메일 한 통 본문
+  naver-mail show <uid|id>                메일 한 통 본문
 
 공통 옵션:
   -a, --account <이름>   쓸 계정 (기본: default, 환경변수 NAVER_MAIL_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
@@ -25,8 +25,17 @@ list:
   -q, --query <검색어>   제목이나 보낸 사람에 들어 있는 메일
   -n, --limit <개수>     최대 몇 통 (기본: 20)
   -i, --ids              줄 끝에 #uid 를 붙임. show 에 넘길 uid 를 확인할 때
+  --since <시각>         이 시각 이후에 받은 메일만
+                         예: 2026-12-01  2026-12-01T09:00  2026-12-01T00:00:00Z  1764547200000  30m  12h  7d
+                         (시간대가 없으면 로컬 시각)
+  --body                 본문까지 함께. --json 이면 to, cc, text, attachments 칸이 더해짐
 
 uid는 메일함마다 따로 매겨집니다. 다른 메일함의 메일은 show 에도 같은 -m 을 주세요.
+--json 의 id(<UIDVALIDITY>-<UID>)는 서버가 uid를 다시 매겨도 헷갈리지 않습니다. show 는 uid와 id를 둘 다 받습니다.
+
+다른 프로그램이 메일을 모을 때:
+  naver-mail list --since <시각> --body --json -n 500
+  메일마다 id(바뀌지 않음), box(메일함), date, from, to, subject, text(본문)를 줍니다.
 
 로그인 정보:
   환경변수 NAVER_MAIL_USER, NAVER_MAIL_PASSWORD 가 있으면 default 계정은 그것을 씁니다.
@@ -55,6 +64,8 @@ const COMMANDS = {
     query: { type: 'string', short: 'q' },
     limit: { type: 'string', short: 'n' },
     ids: { type: 'boolean', short: 'i' },
+    since: { type: 'string' },
+    body: { type: 'boolean' },
   }],
   show: [c.cmdShow, {}],
 };
