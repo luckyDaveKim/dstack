@@ -1,0 +1,156 @@
+# naver-mail
+
+네이버 메일(naver.com)을 터미널에서 읽는 CLI. IMAP(`imap.naver.com:993`, SSL)으로 접속합니다. Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다.
+
+읽기만 합니다. 메일을 보내거나 지우지 않고, 읽음 표시도 바꾸지 않습니다. 메일함은 IMAP `EXAMINE`(읽기 전용)으로 열고 본문은 `BODY.PEEK`로 읽습니다. 그 밖의 IMAP 명령은 보내기 전에 막습니다.
+
+## 설치
+
+```sh
+npm install -g @dstack-cli/naver-mail
+```
+
+소스에서 바로 쓰려면 `cli/naver-mail`에서 `npm link`를 실행합니다.
+
+## 처음 설정
+
+1. PC에서 네이버 메일을 열고 **환경설정 > POP3/IMAP 설정 > IMAP/SMTP 설정**에서 `IMAP/SMTP 사용`을 `사용함`으로 저장한다.
+2. 네이버 2단계 인증을 쓰면 **네이버 내정보 > 보안설정 > 2단계 인증 > 애플리케이션 비밀번호 관리**에서 비밀번호를 하나 만든다. 이 CLI에는 네이버 비밀번호 대신 이것을 넣는다.
+3. 아이디와 비밀번호를 저장한다.
+
+```sh
+naver-mail auth
+```
+
+아이디와 비밀번호를 묻고, 실제로 로그인해 본 뒤 `~/.config/naver-mail/account.json`에 저장합니다 (권한 600). 비밀번호는 화면에 찍히지 않습니다.
+
+파일에 저장하지 않으려면 환경변수로 줍니다. 환경변수가 있으면 저장한 정보보다 먼저 씁니다 (`default` 계정만).
+
+```sh
+export NAVER_MAIL_USER=내아이디
+export NAVER_MAIL_PASSWORD=애플리케이션비밀번호
+```
+
+## 사용법
+
+```sh
+naver-mail mailboxes                  # 메일함 목록
+
+naver-mail list                       # 받은메일함 최근 20통, 새 메일부터
+naver-mail list -n 50                 # 50통
+naver-mail list -q 회의               # 제목이나 보낸 사람에 "회의"가 들어 있는 메일
+naver-mail list -m "Sent Messages"    # 다른 메일함
+naver-mail list -q 회의 --ids         # show 에 넘길 uid 찾기
+
+naver-mail show <uid>                 # 메일 한 통 본문
+naver-mail show <uid> -m "Sent Messages"
+```
+
+uid는 메일함마다 따로 매겨집니다. 받은메일함이 아닌 메일은 `show`에도 `list`와 같은 `-m`을 줍니다.
+
+### 출력
+
+`list`는 gcal처럼 날짜 줄 아래에 메일을 한 줄씩 찍습니다. 기본으로 uid를 숨기고, `--ids`를 주면 줄 끝에 `#uid`를 붙입니다.
+
+```
+2026-12-01 화
+14:30 홍길동: 회의 자료 안읽음
+09:10 네이버: 새 기기 로그인 알림
+2026-11-30 월
+18:02 news@example.com: Weekly news
+```
+
+- 보낸 사람은 이름이 있으면 이름, 없으면 주소를 찍습니다.
+- `안읽음`은 아직 읽지 않은 메일입니다. 이 CLI로 읽어도 읽음으로 바뀌지 않습니다.
+
+`show`는 첫 줄에 날짜와 요약, 그 아래 보낸 사람, 받는 사람, 참조, 첨부, 빈 줄, 본문을 찍습니다. 본문은 `text/plain` 부분이 있으면 그것, 없으면 HTML을 글자로 바꿔 찍습니다. 첨부 파일은 이름과 크기만 보여 줍니다.
+
+```
+2026-12-01 14:30 홍길동: 회의 자료 안읽음 #1234
+보낸 사람: 홍길동 <hong@naver.com>
+받는 사람: me@naver.com
+첨부: 자료.pdf (120KB)
+
+안녕하세요.
+자료 보냅니다.
+```
+
+`--json`을 붙이면 JSON 한 줄로 찍습니다.
+
+- `list`: `uid`, `date`(RFC3339), `from`(`이름 <주소>`), `subject`, `unread`, `mailbox`
+- `show`: 위 필드에 `to`, `cc`, `text`(본문), `attachments`(`name`, `size`)
+- `mailboxes`: `name`
+- `unread`는 안 읽은 메일에만 `true`로 붙습니다.
+
+`--raw`를 붙이면 해석한 내용을 전부 찍습니다 (모든 헤더, HTML 본문, 플래그 등). 다른 필드가 꼭 필요할 때만 쓰세요.
+
+### 기본 메일함
+
+`-m`(`--mailbox`)을 안 주면 `INBOX`(받은메일함)를 씁니다. 바꾸려면 환경변수를 둡니다. 이름은 `naver-mail mailboxes`에 나온 그대로 씁니다.
+
+```sh
+export NAVER_MAIL_MAILBOX="Sent Messages"
+```
+
+### 여러 계정
+
+네이버 계정을 여러 개 저장해 두고 골라 쓸 수 있습니다. 계정 이름은 마음대로 정하면 되고, 처음 `auth`하는 이름이면 새 계정으로 추가됩니다.
+
+```sh
+naver-mail auth --account sub       # sub 계정 저장 (추가)
+naver-mail accounts                 # 저장한 계정 목록 (* 표시가 지금 쓰는 계정)
+naver-mail -a sub list              # sub 계정의 메일
+naver-mail -a sub auth --logout     # sub 계정만 지우기
+export NAVER_MAIL_ACCOUNT=sub       # 기본으로 쓸 계정 바꾸기
+```
+
+`--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
+
+### 로그인이 안 될 때
+
+`네이버 메일 로그인 실패`가 뜨면 아래를 확인합니다.
+
+- 네이버 메일 환경설정에서 `IMAP/SMTP 사용`이 `사용함`인지.
+- 2단계 인증을 쓰면 네이버 비밀번호가 아니라 애플리케이션 비밀번호를 넣었는지.
+
+### 업데이트
+
+naver-mail은 하루에 한 번 npm에서 새 버전을 확인합니다. 확인은 백그라운드에서 하므로 명령이 느려지지 않습니다.
+
+| `NAVER_MAIL_AUTO_UPDATE` | 동작 |
+| --- | --- |
+| `1` | 새 버전을 백그라운드에서 설치하고, 다음 실행 때 알려 줍니다 |
+| 설정 안 함, `0` | 새 버전이 있다고 알리기만 합니다 |
+
+```sh
+export NAVER_MAIL_AUTO_UPDATE=1
+```
+
+메이저 버전이 바뀌는 업데이트(예: 1.x에서 2.x)는 사용법이 달라질 수 있어서 `1`이어도 알리기만 합니다. `npm link`로 소스에서 실행할 때는 확인하지 않습니다. 알림은 터미널에서 실행할 때만 stderr로 찍히므로 스크립트 출력에는 섞이지 않습니다. `naver-mail --version`으로 지금 버전을 볼 수 있습니다.
+
+## 파일
+
+| 경로 | 내용 |
+| --- | --- |
+| `~/.config/naver-mail/account.json` | `default` 계정의 아이디와 비밀번호 (권한 600) |
+| `~/.config/naver-mail/account.<이름>.json` | 다른 계정의 아이디와 비밀번호 |
+| `~/.config/naver-mail/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
+
+`XDG_CONFIG_HOME`이 있으면 그 아래 `naver-mail/`을 씁니다. `naver-mail auth --logout`은 그 계정의 파일만 지웁니다.
+
+## 개발
+
+```sh
+npm test
+```
+
+테스트는 가짜 IMAP 서버(`test/fake-server.js`)로 돌아서 네트워크와 계정이 필요 없습니다.
+
+```
+bin/naver-mail.js   인자 해석, 명령 분기
+src/commands.js     명령 구현, 출력
+src/imap.js         읽기 전용 IMAP 클라이언트 (TLS, literal, 메일함 이름 인코딩)
+src/mime.js         메일 원문 해석 (헤더 인코딩, charset, multipart, 첨부, HTML을 글자로)
+src/auth.js         아이디와 비밀번호 읽기, 저장
+src/update.js       새 버전 확인과 자동 업데이트
+```
