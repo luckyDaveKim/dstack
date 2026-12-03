@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import { currentAccount, listAccounts, login, logout } from './auth.js';
+import { currentAccount, listAccounts, login, logout, scopeNames } from './auth.js';
 import {
   attachments, bodyText, decodeEntities, findBodyPart, header, isUnread, receivedAt, rfc3339, senderName,
   sizeText, whenText,
@@ -132,7 +132,8 @@ export async function cmdAccounts(_pos, opts) {
   if (!accounts.length) return out('로그인한 계정 없음. `gmail auth` 로 로그인하세요.');
   for (const a of accounts) {
     const mark = a.name === currentAccount() ? '*' : '';
-    out(`${mark}${a.name}${a.email ? ` ${a.email}` : ''}`);
+    const lack = a.missing?.length ? ` 권한 부족: ${scopeNames(a.missing)}` : '';
+    out(`${mark}${a.name}${a.email ? ` ${a.email}` : ''}${lack}`);
   }
 }
 

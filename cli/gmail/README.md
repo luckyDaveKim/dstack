@@ -42,6 +42,14 @@ gmail auth --credentials ~/Downloads/client_secret_XXXX.json
 
 권한은 `gmail.readonly`(메일 읽기)만 받습니다. Google이 "제한된 범위"로 분류하는 권한이라 로그인할 때 "Google에서 확인하지 않은 앱" 경고가 뜹니다. 내가 만든 클라이언트라면 **고급 > (앱 이름)(으)로 이동**을 눌러 진행합니다.
 
+권한 화면에서는 권한마다 체크박스가 나옵니다. `'이메일 메시지 및 설정 보기'(gmail.readonly)` 체크박스를 꼭 켜세요. 끄고 로그인하면 메일을 읽을 수 없습니다. 이미 그렇게 로그인했다면 명령이 아래처럼 알려 줍니다.
+
+```
+gmail: 이 계정은 '이메일 메시지 및 설정 보기'(gmail.readonly) 권한을 받지 않았습니다. `gmail auth --logout --account work` 뒤 `gmail auth --account work` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.
+```
+
+받은 권한은 토큰 파일에 함께 적어 두고 `gmail accounts`로 볼 수 있습니다 ([여러 계정](#여러-계정)).
+
 동의 화면이 "테스트" 상태면 refresh token이 7일 뒤 만료됩니다. 그때는 `gmail auth`를 다시 실행하세요.
 
 ## 사용법
@@ -148,6 +156,17 @@ export GMAIL_ACCOUNT=work       # 기본으로 쓸 계정 바꾸기
 
 `--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
 
+`gmail accounts`는 꼭 필요한 권한을 받지 않은 계정의 줄 끝에 `권한 부족: '이메일 메시지 및 설정 보기'(gmail.readonly)`를 붙입니다. `gmail accounts --json`은 계정마다 아래 칸을 줍니다.
+
+| 칸 | 뜻 |
+| --- | --- |
+| `name` | 계정 이름 |
+| `email` | 계정 이메일 |
+| `scopes` | 받은 권한 목록 (Google 토큰 응답의 `scope`) |
+| `missing` | 받은 권한에서 빠진 꼭 필요한 권한. 다 받았으면 `[]` |
+
+0.3.0 전에 로그인한 토큰에는 받은 권한이 적혀 있지 않아 `scopes`, `missing`이 없습니다. 토큰을 다음에 갱신할 때 Google이 받은 권한을 알려 주면 그때 채웁니다.
+
 동의 화면이 "테스트" 상태면 테스트 사용자로 등록된 계정만 로그인할 수 있습니다. 새 계정을 추가하기 전에 Google Cloud Console의 **Google 인증 플랫폼 > 대상 > 테스트 사용자**에 그 계정을 먼저 등록하세요. 등록하지 않으면 `access_denied`가 뜹니다. 자세한 순서는 [gcal README](../gcal/README.md#계정을-추가하기-전에-테스트-사용자-등록)와 같습니다.
 
 ### 업데이트
@@ -170,7 +189,7 @@ export GMAIL_AUTO_UPDATE=1
 | 경로 | 내용 |
 | --- | --- |
 | `~/.config/gmail/credentials.json` | OAuth 클라이언트 (`gmail auth --credentials`가 복사) |
-| `~/.config/gmail/token.json` | `default` 계정의 access token, refresh token, 이메일 |
+| `~/.config/gmail/token.json` | `default` 계정의 access token, refresh token, 이메일, 받은 권한(`scopes`) |
 | `~/.config/gmail/token.<이름>.json` | 다른 계정의 토큰 |
 | `~/.config/gmail/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
 
