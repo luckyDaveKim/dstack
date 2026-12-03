@@ -1,4 +1,10 @@
-import { getAccessToken } from './auth.js';
+import { getAccessToken, insufficientScopeMessage } from './auth.js';
+
+// 로그인 때 권한 화면에서 체크박스를 끄면 API가 이렇게 403을 준다.
+export const isInsufficientScope = (status, data) =>
+  status === 403 &&
+  (data?.error?.details?.some?.((d) => d?.reason === 'ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
+    /insufficient authentication scopes/i.test(data?.error?.message ?? ''));
 
 const BASE = 'https://www.googleapis.com/calendar/v3';
 
@@ -24,7 +30,9 @@ async function request(method, path, { query, body } = {}) {
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
     const msg = data?.error?.message || res.statusText;
-    const err = new Error(`Calendar API ${res.status}: ${msg}`);
+    const err = new Error(isInsufficientScope(res.status, data)
+      ? await insufficientScopeMessage()
+      : `Calendar API ${res.status}: ${msg}`);
     err.status = res.status;
     throw err;
   }

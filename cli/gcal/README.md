@@ -26,6 +26,14 @@ gcal auth --credentials ~/Downloads/client_secret_XXXX.json
 
 브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gcal/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
 
+권한은 `https://www.googleapis.com/auth/calendar`(캘린더 읽고 쓰기)만 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar)` 체크박스를 꼭 켜세요. 끄고 로그인하면 일정을 볼 수 없습니다. 이미 그렇게 로그인했다면 명령이 아래처럼 알려 줍니다.
+
+```
+gcal: 이 계정은 'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar) 권한을 받지 않았습니다. `gcal auth --logout --account work` 뒤 `gcal auth --account work` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.
+```
+
+받은 권한은 토큰 파일에 함께 적어 두고 `gcal accounts`로 볼 수 있습니다 ([여러 계정](#여러-계정)).
+
 동의 화면이 "테스트" 상태면 refresh token이 7일 뒤 만료됩니다. 그때는 `gcal auth`를 다시 실행하거나, 동의 화면을 "프로덕션"으로 올리세요 (개인용이면 검수 없이 경고 화면만 뜹니다).
 
 ## 사용법
@@ -105,6 +113,17 @@ export GCAL_ACCOUNT=work        # 기본으로 쓸 계정 바꾸기
 
 `--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
 
+`gcal accounts`는 꼭 필요한 권한을 받지 않은 계정의 줄 끝에 `권한 부족: '…'(calendar)`를 붙입니다. `gcal accounts --json`은 계정마다 아래 칸을 줍니다.
+
+| 칸 | 뜻 |
+| --- | --- |
+| `name` | 계정 이름 |
+| `email` | 계정 이메일 |
+| `scopes` | 받은 권한 목록 (Google 토큰 응답의 `scope`) |
+| `missing` | 받은 권한에서 빠진 꼭 필요한 권한. 다 받았으면 `[]` |
+
+0.5.0 전에 로그인한 토큰에는 받은 권한이 적혀 있지 않아 `scopes`, `missing`이 없습니다. 토큰을 다음에 갱신할 때 Google이 받은 권한을 알려 주면 그때 채웁니다.
+
 #### 계정을 추가하기 전에: 테스트 사용자 등록
 
 OAuth 클라이언트(`credentials.json`)는 모든 계정이 함께 씁니다. 동의 화면이 "테스트" 상태면 테스트 사용자로 등록된 계정만 로그인할 수 있으므로, 새 계정을 추가하기 전에 먼저 등록합니다. 등록하지 않으면 로그인할 때 `access_denied` (액세스 차단됨) 가 뜹니다.
@@ -138,7 +157,7 @@ export GCAL_AUTO_UPDATE=1
 | 경로 | 내용 |
 | --- | --- |
 | `~/.config/gcal/credentials.json` | OAuth 클라이언트 (`gcal auth --credentials`가 복사) |
-| `~/.config/gcal/token.json` | `default` 계정의 access token, refresh token, 이메일 |
+| `~/.config/gcal/token.json` | `default` 계정의 access token, refresh token, 이메일, 받은 권한(`scopes`) |
 | `~/.config/gcal/token.<이름>.json` | 다른 계정의 토큰 |
 | `~/.config/gcal/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
 

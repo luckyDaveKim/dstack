@@ -1,0 +1,120 @@
+// 받은 권한(scope) 기록과 안내. 가짜 토큰 응답과 가짜 fetch만 쓴다. 토큰 값은 모두 가짜다.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const home = await mkdtemp(join(tmpdir(), 'gcal-scopes-'));
+process.env.XDG_CONFIG_HOME = home;
+const dir = join(home, 'gcal');
+await mkdir(dir, { recursive: true });
+await writeFile(join(dir, 'credentials.json'), JSON.stringify({ installed: { client_id: 'fake-client' } }));
+const auth = await import('../src/auth.js');
+const api = await import('../src/api.js');
+const c = await import('../src/commands.js');
+
+test.after(() => rm(home, { recursive: true, force: true }));
+
+const CALENDAR = 'https://www.googleapis.com/auth/calendar';
+const READONLY = 'https://www.googleapis.com/auth/calendar.readonly';
+const NAME = "'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar)";
+const readToken = async (name) => JSON.parse(await readFile(join(dir, name), 'utf8'));
+const writeToken = (name, data) => writeFile(join(dir, name), JSON.stringify(data));
+const fresh = (extra) => ({ refresh_token: 'fake-refresh', access_token: 'fake-access', expires_at: Date.now() + 3_600_000, ...extra });
+
+async function capture(fn) {
+  const orig = process.stdout.write;
+  let text = '';
+  // node --test 가 같은 stdout 에 Buffer 로 보고를 쓰므로 문자열만 모은다.
+  process.stdout.write = (s, ...rest) => (typeof s === 'string' ? ((text += s), true) : orig.call(process.stdout, s, ...rest));
+  try {
+    await fn();
+  } finally {
+    process.stdout.write = orig;
+  }
+  return text;
+}
+
+function useAccount(name, t) {
+  auth.setAccount(name);
+  t.after(() => auth.setAccount(auth.DEFAULT_ACCOUNT));
+}
+
+test('missingScopes: 모르면 undefined, 받았으면 빈 배열, 빠지면 그 scope', () => {
+  assert.equal(auth.missingScopes(undefined), undefined);
+  assert.deepEqual(auth.missingScopes([CALENDAR]), []);
+  assert.deepEqual(auth.missingScopes([READONLY]), [CALENDAR]);
+  assert.equal(auth.scopeNames([CALENDAR]), NAME);
+});
+
+test('로그인 토큰 응답의 scope 를 토큰 파일에 적는다', async (t) => {
+  useAccount('login', t);
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /calendarList\/primary$/);
+    return new Response(JSON.stringify({ id: 'me@example.com' }), { status: 200 });
+  };
+  await auth.acceptLoginToken({ access_token: 'fake-access', refresh_token: 'fake-refresh', expires_in: 3599, scope: CALENDAR });
+  const tok = await readToken('token.login.json');
+  assert.deepEqual(tok.scopes, [CALENDAR]);
+  assert.equal(tok.email, 'me@example.com');
+});
+
+test('refresh 응답에 scope 가 오면 예전 토큰에 채우고, 안 오면 있던 값을 둔다', async (t) => {
+  useAccount('old', t);
+  await writeToken('token.old.json', fresh({ expires_at: 0 }));
+  const bodies = [{ access_token: 'fake-a1', expires_in: 3599, scope: CALENDAR }, { access_token: 'fake-a2', expires_in: 3599 }];
+  globalThis.fetch = async (url) => {
+    assert.equal(String(url), 'https://oauth2.googleapis.com/token');
+    return new Response(JSON.stringify(bodies.shift()), { status: 200 });
+  };
+  assert.equal(await auth.getAccessToken(), 'fake-a1');
+  assert.deepEqual((await readToken('token.old.json')).scopes, [CALENDAR]);
+  assert.equal(await auth.getAccessToken({ force: true }), 'fake-a2');
+  assert.deepEqual((await readToken('token.old.json')).scopes, [CALENDAR]);
+});
+
+test('accounts: 받은 권한과 부족한 권한을 보이고, 모르는 예전 토큰은 비워 둔다', async () => {
+  await writeToken('token.json', fresh({ email: 'a@example.com' }));
+  await writeToken('token.ok.json', fresh({ email: 'b@example.com', scopes: [CALENDAR] }));
+  await writeToken('token.lack.json', fresh({ email: 'c@example.com', scopes: [READONLY] }));
+  const rows = JSON.parse(await capture(() => c.cmdAccounts([], { json: true })));
+  const by = Object.fromEntries(rows.map((r) => [r.name, r]));
+  assert.deepEqual(by.default, { name: 'default', email: 'a@example.com' });
+  assert.deepEqual(by.ok, { name: 'ok', email: 'b@example.com', scopes: [CALENDAR], missing: [] });
+  assert.deepEqual(by.lack, { name: 'lack', email: 'c@example.com', scopes: [READONLY], missing: [CALENDAR] });
+
+  const text = await capture(() => c.cmdAccounts([], {}));
+  assert.match(text, /^\*default a@example\.com\n/);
+  assert.ok(text.includes(`\nlack c@example.com 권한 부족: ${NAME}\n`));
+  assert.match(text, /\nok b@example\.com\n/);
+});
+
+const scope403 = () => new Response(JSON.stringify({
+  error: {
+    code: 403,
+    message: 'Request had insufficient authentication scopes.',
+    status: 'PERMISSION_DENIED',
+    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }],
+  },
+}), { status: 403 });
+
+test('API 403 insufficient scopes: 원문 대신 빠진 권한과 다시 로그인하는 법을 알린다', async (t) => {
+  useAccount('lack403', t);
+  await writeToken('token.lack403.json', fresh());
+  globalThis.fetch = async () => scope403();
+  await assert.rejects(api.listCalendars(), (e) => {
+    assert.equal(e.status, 403);
+    assert.equal(e.message,
+      `이 계정은 ${NAME} 권한을 받지 않았습니다. ` +
+      '`gcal auth --logout --account lack403` 뒤 `gcal auth --account lack403` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.');
+    return true;
+  });
+});
+
+test('다른 403 은 원문 그대로', async (t) => {
+  useAccount('other403', t);
+  await writeToken('token.other403.json', fresh());
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: { code: 403, message: 'Forbidden' } }), { status: 403 });
+  await assert.rejects(api.listCalendars(), /^Error: Calendar API 403: Forbidden$/);
+});

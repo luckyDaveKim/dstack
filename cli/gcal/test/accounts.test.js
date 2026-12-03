@@ -19,8 +19,8 @@ test('listAccounts: token 파일마다 계정 하나, default가 맨 앞', async
   await writeFile(join(dir, 'token.json'), JSON.stringify({ email: 'me@gmail.com' }));
   await writeFile(join(dir, 'credentials.json'), '{}');
   assert.deepEqual(await auth.listAccounts(), [
-    { name: 'default', email: 'me@gmail.com' },
-    { name: 'work', email: 'me@work.com' },
+    { name: 'default', email: 'me@gmail.com', scopes: undefined, missing: undefined },
+    { name: 'work', email: 'me@work.com', scopes: undefined, missing: undefined },
   ]);
 });
 
