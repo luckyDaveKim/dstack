@@ -138,7 +138,7 @@ npm uninstall -g @dstack-cli/<이름>
 
 ## 배포
 
-`cli/<이름>/package.json`의 `version`을 올려 커밋하고(`chore: <이름> x.y.z`) main에 올리면 GitHub Actions의 [publish](../.github/workflows/publish.yml)가 배포합니다. `cli/` 아래 폴더마다 그 버전이 npm에 없으면 테스트를 돌리고 provenance를 붙여 올립니다. 한 패키지가 실패해도 나머지는 올리고, 실패한 패키지는 끝에 run 실패로 알립니다. Actions 화면에서 publish를 손으로 다시 돌릴 수도 있습니다.
+`cli/<이름>/package.json`의 `version`을 올려 커밋하고(`chore: <이름> x.y.z`) main에 올리면 GitHub Actions의 [publish](../.github/workflows/publish.yml)가 배포합니다. `cli/` 아래 폴더마다 그 버전이 npm에 없으면 테스트를 돌리고 올립니다. provenance는 trusted publishing이 자동으로 붙입니다. 한 패키지가 실패해도 나머지는 올리고, 실패한 패키지는 끝에 run 실패로 알립니다. Actions 화면에서 publish를 손으로 다시 돌릴 수도 있습니다.
 
 npm 토큰 대신 trusted publishing(OIDC)을 쓰므로 패키지마다 한 번 npmjs.com에서 등록합니다. 패키지 페이지의 Settings > Trusted Publisher에서 GitHub Actions를 고르고 아래처럼 채웁니다.
 
@@ -148,6 +148,7 @@ npm 토큰 대신 trusted publishing(OIDC)을 쓰므로 패키지마다 한 번 
 | Repository | `dstack` |
 | Workflow filename | `publish.yml` |
 | Environment name | 비워 둡니다 |
+| Allowed actions | `npm publish`를 켭니다. 기본은 `npm stage publish`만 허용이라 켜지 않으면 배포가 실패합니다 |
 
 등록은 npm에 이미 있는 패키지에만 할 수 있습니다. 새 CLI는 첫 버전만 그 폴더에서 `npm publish`로 올리고 바로 등록합니다. 등록 전에는 publish가 그 패키지에서 실패합니다.
 

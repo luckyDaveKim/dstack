@@ -1,7 +1,8 @@
 name: publish
 
 # cli/<이름>/package.json 의 version 이 npm 에 없으면 테스트하고 올린다.
-# 토큰 없이 npm trusted publishing(OIDC)으로 올리므로, 패키지마다 npmjs.com 에서
+# 토큰 없이 npm trusted publishing(OIDC)으로 올리고, provenance 는 npm 이 자동으로 붙인다.
+# 패키지마다 npmjs.com 에서
 # Trusted Publisher 를 한 번 등록해야 한다(cli/README.md "배포").
 
 on:
@@ -51,7 +52,7 @@ jobs:
           while IFS= read -r dir; do
             [ -n "$dir" ] || continue
             echo "::group::$dir"
-            if (cd "$dir" && npm test && npm publish --provenance); then
+            if (cd "$dir" && npm test && npm publish); then
               echo "::endgroup::"
             else
               echo "::endgroup::"
