@@ -1,0 +1,34 @@
+{
+  "name": "@dstack-cli/gdoc",
+  "version": "0.1.0",
+  "description": "Google Docs 문서를 터미널에서 읽고 쓰는 CLI",
+  "keywords": [
+    "google-docs",
+    "document",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "gdoc": "bin/gdoc.js"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luckyDaveKim/dstack.git",
+    "directory": "cli/gdoc"
+  },
+  "homepage": "https://github.com/luckyDaveKim/dstack/tree/main/cli/gdoc#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT"
+}
