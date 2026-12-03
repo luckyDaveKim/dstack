@@ -42,7 +42,14 @@ gmail auth --credentials ~/Downloads/client_secret_XXXX.json
 
 권한은 `gmail.readonly`(메일 읽기)만 받습니다. Google이 "제한된 범위"로 분류하는 권한이라 로그인할 때 "Google에서 확인하지 않은 앱" 경고가 뜹니다. 내가 만든 클라이언트라면 **고급 > (앱 이름)(으)로 이동**을 눌러 진행합니다.
 
-권한 화면에서는 권한마다 체크박스가 나옵니다. `'이메일 메시지 및 설정 보기'(gmail.readonly)` 체크박스를 꼭 켜세요. 끄고 로그인하면 메일을 읽을 수 없습니다. 이미 그렇게 로그인했다면 명령이 아래처럼 알려 줍니다.
+권한 화면에서는 권한마다 체크박스가 나옵니다. `'이메일 메시지 및 설정 보기'(gmail.readonly)` 체크박스를 꼭 켜세요. 끄고 로그인하면 `gmail auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
+
+```
+gmail: '이메일 메시지 및 설정 보기'(gmail.readonly) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.
+권한 화면에서 '이메일 메시지 및 설정 보기'(gmail.readonly) 체크박스를 켜고 `gmail auth --account work` 로 다시 로그인하세요.
+```
+
+0.3.0 전에 체크박스를 끄고 로그인한 계정은 명령이 아래처럼 알려 줍니다.
 
 ```
 gmail: 이 계정은 '이메일 메시지 및 설정 보기'(gmail.readonly) 권한을 받지 않았습니다. `gmail auth --logout --account work` 뒤 `gmail auth --account work` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.
