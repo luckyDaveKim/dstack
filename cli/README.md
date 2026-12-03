@@ -8,7 +8,7 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 | --- | --- | --- |
 | [gcal](gcal/) | `@dstack-cli/gcal` | Google Calendar를 터미널에서 읽고 쓰기 |
 | [gtask](gtask/) | `@dstack-cli/gtask` | Google Tasks를 터미널에서 읽고 쓰기 |
-| [gmail](gmail/) | `@dstack-cli/gmail` | Gmail 메일을 터미널에서 읽기 (읽기 전용) |
+| [gmail](gmail/) | `@dstack-cli/gmail` | Gmail 메일을 터미널에서 읽고 보내기, 라벨과 읽음 표시 바꾸기 |
 | [naver-mail](naver-mail/) | `@dstack-cli/naver-mail` | 네이버 메일을 터미널에서 읽기 (IMAP, 읽기 전용) |
 
 ## 메일 CLI (gmail, naver-mail)
@@ -40,10 +40,11 @@ Google 권한 화면에서는 권한마다 체크박스가 나옵니다. 아래 
 | --- | --- | --- |
 | gcal (0.5.0부터) | `calendar` | Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제 |
 | gtask (0.3.0부터) | `tasks` | 모든 할 일 만들기, 수정, 정리, 삭제 |
-| gmail (0.3.0부터) | `gmail.readonly` | 이메일 메시지 및 설정 보기 |
+| gmail (0.4.0부터) | `gmail.modify` | Gmail 이메일 읽기, 작성, 보내기 |
 
 - `<이름> auth`는 이 권한을 받지 못하면 토큰을 저장하지 않고, 켤 체크박스를 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰은 그대로 둡니다.
 - 받은 권한은 토큰 파일에 `scopes`로 적습니다. `<이름> accounts --json`은 계정마다 `scopes`(받은 권한)와 `missing`(빠진 꼭 필요한 권한, 다 받았으면 `[]`)을 주고, 글자 출력은 권한이 빠진 계정 줄 끝에 `권한 부족: …`을 붙입니다. 위 버전 전에 로그인한 토큰은 받은 권한을 몰라 두 칸이 없고, 토큰을 갱신할 때 Google이 알려 주면 채웁니다.
+- gmail 0.4.0 전에 로그인한 계정은 `gmail.readonly`만 받아 읽기만 됩니다. `accounts`에 `권한 부족`이 붙고, 쓰기 명령은 `gmail auth --logout --account <계정>` 뒤 다시 로그인하라고 알립니다.
 - API가 권한 부족(403 insufficient authentication scopes)을 주면 원문 대신 `<이름> auth --logout --account <계정>` 뒤 다시 로그인해 체크박스를 켜라고 알립니다.
 
 ## 설치

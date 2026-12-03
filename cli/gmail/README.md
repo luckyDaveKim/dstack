@@ -1,6 +1,6 @@
 # gmail
 
-Gmail 메일을 터미널에서 읽는 CLI. 읽기 전용이라 메일을 보내거나 지우거나 라벨을 바꾸지 않습니다. Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다.
+Gmail 메일을 터미널에서 읽고, 보내고, 라벨과 읽음 표시를 바꾸는 CLI. 메일을 영구 삭제하지는 못합니다 (휴지통으로 옮기기까지). Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다.
 
 ## 설치
 
@@ -40,19 +40,19 @@ gmail auth --credentials ~/Downloads/client_secret_XXXX.json
 
 브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gmail/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
 
-권한은 `gmail.readonly`(메일 읽기)만 받습니다. Google이 "제한된 범위"로 분류하는 권한이라 로그인할 때 "Google에서 확인하지 않은 앱" 경고가 뜹니다. 내가 만든 클라이언트라면 **고급 > (앱 이름)(으)로 이동**을 눌러 진행합니다.
+권한은 `gmail.modify`(메일 읽기, 라벨, 읽음 표시, 보관, 휴지통, 임시 보관함, 보내기. 영구 삭제는 못 함)만 받습니다. Google이 "제한된 범위"로 분류하는 권한이라 로그인할 때 "Google에서 확인하지 않은 앱" 경고가 뜹니다. 내가 만든 클라이언트라면 **고급 > (앱 이름)(으)로 이동**을 눌러 진행합니다.
 
-권한 화면에서는 권한마다 체크박스가 나옵니다. `'이메일 메시지 및 설정 보기'(gmail.readonly)` 체크박스를 꼭 켜세요. 끄고 로그인하면 `gmail auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
-
-```
-gmail: '이메일 메시지 및 설정 보기'(gmail.readonly) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.
-권한 화면에서 '이메일 메시지 및 설정 보기'(gmail.readonly) 체크박스를 켜고 `gmail auth --account work` 로 다시 로그인하세요.
-```
-
-0.3.0 전에 체크박스를 끄고 로그인한 계정은 명령이 아래처럼 알려 줍니다.
+권한 화면에서는 권한마다 체크박스가 나옵니다. `'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify)` 체크박스를 꼭 켜세요. 끄고 로그인하면 `gmail auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
 
 ```
-gmail: 이 계정은 '이메일 메시지 및 설정 보기'(gmail.readonly) 권한을 받지 않았습니다. `gmail auth --logout --account work` 뒤 `gmail auth --account work` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.
+gmail: 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.
+권한 화면에서 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 체크박스를 켜고 `gmail auth --account work` 로 다시 로그인하세요.
+```
+
+0.4.0 전에 로그인한 계정은 `gmail.readonly`만 받아서 읽기만 됩니다. `list`, `show`는 그대로 돌고, 쓰기 명령은 아래처럼 알린 뒤 1로 끝납니다. 받은 권한이 토큰에 적혀 있으면 API를 부르기 전에, 적혀 있지 않으면 API가 권한 부족(403)을 줄 때 알립니다.
+
+```
+gmail: 쓰기 권한이 없습니다. `gmail auth --logout --account work` 뒤 `gmail auth --account work` 로 다시 로그인하세요. 권한 화면에서 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 체크박스를 켜세요.
 ```
 
 받은 권한은 토큰 파일에 함께 적어 두고 `gmail accounts`로 볼 수 있습니다 ([여러 계정](#여러-계정)).
@@ -75,6 +75,39 @@ gmail list --since 2026-12-01 --body    # 12월 1일 0시 이후, 본문까지
 
 gmail show <id>                         # 메일 한 통 본문
 ```
+
+### 쓰기
+
+```sh
+# 보내기. --yes 가 없으면 미리 보기만 하고 보내지 않습니다
+echo "내일 회의는 10시입니다." | gmail send --to '홍길동 <hong@example.com>' --subject 회의 --yes
+gmail send --to a@example.com --cc b@example.com --subject 보고 --yes < 본문.txt
+
+# 임시 보관함
+gmail draft create --to a@example.com --subject 초안 < 본문.txt   # 임시 보관함에 넣고 초안 id를 찍음
+gmail draft send <초안 id>              # 미리 보기만
+gmail draft send <초안 id> --yes        # 보내기
+
+gmail label add <id> 프로젝트           # 라벨 붙이기 (이름이나 id, 이미 있는 라벨만)
+gmail label remove <id> 프로젝트        # 라벨 떼기
+gmail read <id>                         # 읽음으로 표시
+gmail unread <id>                       # 안 읽음으로 표시
+gmail archive <id>                      # 보관 (받은편지함에서 빼기)
+gmail trash <id>                        # 휴지통으로 옮기기 (영구 삭제 아님)
+```
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `--to <주소>`, `--cc <주소>` | 받는 사람, 참조. 여러 번 주거나 쉼표로 나눕니다. 이름을 붙이려면 `'홍길동 <hong@example.com>'` |
+| `-s, --subject <제목>` | 제목 |
+| `-y, --yes` | 정말 보내기 (`send`, `draft send`) |
+| `--dry-run` | 보내거나 바꾸지 않고 할 일만 찍습니다. 모든 쓰기 명령에 쓸 수 있습니다. `--yes`와 함께 줘도 보내지 않습니다 |
+
+- 본문은 표준 입력으로만 받습니다. 긴 인자를 받으면 죽는 환경이 있어서입니다. 표준 입력이 터미널이면 기다리지 않고 오류로 끝나니, 본문이 없으면 `< /dev/null`을 붙이세요.
+- 제목, 본문, 한글 이름은 UTF-8로 보냅니다 (머리글은 RFC 2047, 본문은 `text/plain; charset=UTF-8`). 보내는 사람(`From`)은 로그인한 계정입니다.
+- `<id>`는 `gmail list --ids`의 `#id`입니다. 앞의 `#`은 붙여도 됩니다. `draft send`의 id는 `draft create`가 찍은 초안 id입니다.
+- 0.3.0까지 `gmail read <id>`는 `show`와 같았습니다. 0.4.0부터는 읽음 표시입니다.
+- `--json`을 붙이면 결과를 JSON 한 줄로 찍습니다. `send`, `draft send`는 `sent`, `id`, `threadId`, `draft create`는 `created`, `draftId`, `id`, `threadId`, 라벨을 바꾸는 명령은 `changed`, `id`, `labels`, `trash`는 `trashed`, `id`, `labels`. 미리 보기와 `--dry-run`은 `sent: false`(또는 `created`, `changed`, `trashed`가 `false`)와 `dryRun`, 보낼 내용을 줍니다.
 
 검색어는 Gmail 검색창에 쓰는 것과 같습니다 (`is:unread`, `in:inbox`, `from:`, `to:`, `subject:`, `after:2026/12/01`, `before:`, `newer_than:7d`, `has:attachment`, `label:` 등). 위치 인자와 `-q`를 함께 주면 둘을 이어 붙여 검색합니다.
 
@@ -114,7 +147,7 @@ gmail show <id>                         # 메일 한 통 본문
 
 - 앞의 날짜와 시각은 메일을 받은 때입니다. 올해가 아니면 연도까지 찍습니다.
 - 보낸 사람은 이름이 있으면 이름, 없으면 이메일입니다.
-- `안읽음`은 안 읽은 메일입니다. `show`로 열어도 읽음으로 바뀌지 않습니다.
+- `안읽음`은 안 읽은 메일입니다. `show`로 열어도 읽음으로 바뀌지 않습니다. 읽음으로 바꾸려면 `gmail read <id>`.
 
 `show`는 머리글 몇 줄과 빈 줄 뒤에 본문을 찍습니다. 본문은 일반 글자(text/plain) 파트를 쓰고, 없으면 HTML 파트를 글자로 바꿔 찍습니다. 첨부 파일은 이름과 크기만 보여 줍니다.
 
@@ -163,7 +196,7 @@ export GMAIL_ACCOUNT=work       # 기본으로 쓸 계정 바꾸기
 
 `--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
 
-`gmail accounts`는 꼭 필요한 권한을 받지 않은 계정의 줄 끝에 `권한 부족: '이메일 메시지 및 설정 보기'(gmail.readonly)`를 붙입니다. `gmail accounts --json`은 계정마다 아래 칸을 줍니다.
+`gmail accounts`는 꼭 필요한 권한을 받지 않은 계정의 줄 끝에 `권한 부족: 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify)`를 붙입니다. 0.4.0 전에 `gmail.readonly`로 로그인한 계정도 이렇게 나옵니다 (읽기 명령은 돕니다). `gmail accounts --json`은 계정마다 아래 칸을 줍니다.
 
 | 칸 | 뜻 |
 | --- | --- |
@@ -213,7 +246,8 @@ bin/gmail.js      인자 해석, 명령 분기
 src/commands.js   명령 구현, 출력
 src/since.js      --since 값 해석 (naver-mail과 같은 파일)
 src/mail.js       머리글, 주소, 본문 파트, HTML을 글자로, 첨부 해석
-src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신
-src/api.js        Gmail API v1 호출 (GET만)
+src/mime.js       보낼 메일 만들기 (UTF-8, RFC 2047 머리글)
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 쓰기 권한 확인
+src/api.js        Gmail API v1 호출
 src/update.js     새 버전 확인과 자동 업데이트
 ```
