@@ -40,7 +40,14 @@ gtask auth --credentials ~/Downloads/client_secret_XXXX.json
 
 브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gtask/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
 
-권한은 `https://www.googleapis.com/auth/tasks`(할 일 읽고 쓰기)와, 계정 목록에 이메일을 보여 주려고 `openid email`을 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'모든 할 일 만들기, 수정, 정리, 삭제'(tasks)` 체크박스를 꼭 켜세요. 끄고 로그인하면 할 일을 볼 수 없습니다. 이미 그렇게 로그인했다면 명령이 아래처럼 알려 줍니다.
+권한은 `https://www.googleapis.com/auth/tasks`(할 일 읽고 쓰기)와, 계정 목록에 이메일을 보여 주려고 `openid email`을 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'모든 할 일 만들기, 수정, 정리, 삭제'(tasks)` 체크박스를 꼭 켜세요. 끄고 로그인하면 `gtask auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
+
+```
+gtask: '모든 할 일 만들기, 수정, 정리, 삭제'(tasks) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.
+권한 화면에서 '모든 할 일 만들기, 수정, 정리, 삭제'(tasks) 체크박스를 켜고 `gtask auth --account work` 로 다시 로그인하세요.
+```
+
+0.3.0 전에 체크박스를 끄고 로그인한 계정은 명령이 아래처럼 알려 줍니다.
 
 ```
 gtask: 이 계정은 '모든 할 일 만들기, 수정, 정리, 삭제'(tasks) 권한을 받지 않았습니다. `gtask auth --logout --account work` 뒤 `gtask auth --account work` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.
