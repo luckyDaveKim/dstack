@@ -5,11 +5,13 @@ import { chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:f
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+// gmail.modify 는 읽기, 라벨, 읽음 표시, 보관, 휴지통, 임시 보관함, 보내기를 모두 할 수 있다 (영구 삭제는 못 한다).
 // openid email 은 계정 목록에 이메일을 보여 주려고 함께 받는다.
-const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly openid email';
+export const MODIFY_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
+const SCOPE = `${MODIFY_SCOPE} openid email`;
 // 이것 없이는 명령이 돌지 않는 권한과, Google 권한 화면에 뜨는 이름 (화면 문구는 짐작이라 scope 이름을 함께 쓴다).
 export const REQUIRED_SCOPES = {
-  'https://www.googleapis.com/auth/gmail.readonly': "'이메일 메시지 및 설정 보기'(gmail.readonly)",
+  [MODIFY_SCOPE]: "'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify)",
 };
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -192,6 +194,18 @@ export async function insufficientScopeMessage() {
   const names = scopeNames(missing?.length ? missing : Object.keys(REQUIRED_SCOPES));
   return `이 계정은 ${names} 권한을 받지 않았습니다. ` +
     `\`gmail auth --logout --account ${account}\` 뒤 \`${authHint()}\` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.`;
+}
+
+// 쓰기 명령에 쓰는 안내. 0.4.0 전에 로그인한 토큰은 gmail.readonly 라 읽기만 된다.
+export const writeScopeMessage = () =>
+  `쓰기 권한이 없습니다. \`gmail auth --logout --account ${account}\` 뒤 \`${authHint()}\` 로 다시 로그인하세요. ` +
+  `권한 화면에서 ${scopeNames([MODIFY_SCOPE])} 체크박스를 켜세요.`;
+
+// 쓰기 명령 전에 부른다. 받은 권한이 적혀 있고 gmail.modify 가 없으면 API를 부르지 않고 알린다.
+// 받은 권한을 모르는 토큰은 막지 않는다 (API가 403을 주면 그때 같은 안내를 한다).
+export async function requireWriteScope() {
+  const tok = await readJson(tokenPath());
+  if (tok?.scopes && !tok.scopes.includes(MODIFY_SCOPE)) throw new Error(writeScopeMessage());
 }
 
 async function saveToken(tok, prev = {}) {

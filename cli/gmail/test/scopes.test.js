@@ -17,6 +17,7 @@ const c = await import('../src/commands.js');
 test.after(() => rm(home, { recursive: true, force: true }));
 
 const READONLY = 'https://www.googleapis.com/auth/gmail.readonly';
+const MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 const EMAIL = 'https://www.googleapis.com/auth/userinfo.email';
 const fakeIdToken = (email) => `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.x`;
 const readToken = async (name) => JSON.parse(await readFile(join(dir, name), 'utf8'));
@@ -42,19 +43,21 @@ function useAccount(name, t) {
 
 test('missingScopes: 모르면 undefined, 받았으면 빈 배열, 빠지면 그 scope', () => {
   assert.equal(auth.missingScopes(undefined), undefined);
-  assert.deepEqual(auth.missingScopes([READONLY, 'openid', EMAIL]), []);
-  assert.deepEqual(auth.missingScopes(['openid', EMAIL]), [READONLY]);
-  assert.equal(auth.scopeNames([READONLY]), "'이메일 메시지 및 설정 보기'(gmail.readonly)");
+  assert.deepEqual(auth.missingScopes([MODIFY, 'openid', EMAIL]), []);
+  assert.deepEqual(auth.missingScopes(['openid', EMAIL]), [MODIFY]);
+  // 0.4.0 전 토큰(gmail.readonly)은 gmail.modify 가 빠진 것으로 본다.
+  assert.deepEqual(auth.missingScopes([READONLY, 'openid', EMAIL]), [MODIFY]);
+  assert.equal(auth.scopeNames([MODIFY]), "'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify)");
 });
 
 test('로그인 토큰 응답의 scope 를 토큰 파일에 적는다', async (t) => {
   useAccount('login', t);
   await auth.acceptLoginToken({
     access_token: 'fake-access', refresh_token: 'fake-refresh', expires_in: 3599,
-    scope: `openid ${READONLY} ${EMAIL}`, id_token: fakeIdToken('me@example.com'),
+    scope: `openid ${MODIFY} ${EMAIL}`, id_token: fakeIdToken('me@example.com'),
   });
   const tok = await readToken('token.login.json');
-  assert.deepEqual(tok.scopes, ['openid', READONLY, EMAIL]);
+  assert.deepEqual(tok.scopes, ['openid', MODIFY, EMAIL]);
   assert.equal(tok.email, 'me@example.com');
 });
 
@@ -65,8 +68,8 @@ test('로그인 때 꼭 필요한 권한이 빠지면 저장하지 않고 안내
     scope: `${EMAIL} openid`, id_token: fakeIdToken('me@example.com'),
   }).then(() => assert.fail('실패해야 한다'), (e) => {
     assert.equal(e.message,
-      "'이메일 메시지 및 설정 보기'(gmail.readonly) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.\n" +
-      "권한 화면에서 '이메일 메시지 및 설정 보기'(gmail.readonly) 체크박스를 켜고 `gmail auth --account partial` 로 다시 로그인하세요.");
+      "'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.\n" +
+      "권한 화면에서 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 체크박스를 켜고 `gmail auth --account partial` 로 다시 로그인하세요.");
   });
   await assert.rejects(readToken('token.partial.json'), { code: 'ENOENT' });
 
@@ -84,30 +87,30 @@ test('로그인 응답에 scope 칸이 없으면 모르므로 막지 않는다',
 test('refresh 응답에 scope 가 오면 예전 토큰에 채우고, 안 오면 있던 값을 둔다', async (t) => {
   useAccount('old', t);
   await writeToken('token.old.json', fresh({ expires_at: 0 }));
-  const bodies = [{ access_token: 'fake-a1', expires_in: 3599, scope: `${READONLY} openid` }, { access_token: 'fake-a2', expires_in: 3599 }];
+  const bodies = [{ access_token: 'fake-a1', expires_in: 3599, scope: `${MODIFY} openid` }, { access_token: 'fake-a2', expires_in: 3599 }];
   globalThis.fetch = async (url) => {
     assert.equal(String(url), 'https://oauth2.googleapis.com/token');
     return new Response(JSON.stringify(bodies.shift()), { status: 200 });
   };
   assert.equal(await auth.getAccessToken(), 'fake-a1');
-  assert.deepEqual((await readToken('token.old.json')).scopes, [READONLY, 'openid']);
+  assert.deepEqual((await readToken('token.old.json')).scopes, [MODIFY, 'openid']);
   assert.equal(await auth.getAccessToken({ force: true }), 'fake-a2');
-  assert.deepEqual((await readToken('token.old.json')).scopes, [READONLY, 'openid']);
+  assert.deepEqual((await readToken('token.old.json')).scopes, [MODIFY, 'openid']);
 });
 
 test('accounts: 받은 권한과 부족한 권한을 보이고, 모르는 예전 토큰은 비워 둔다', async () => {
   await writeToken('token.json', fresh({ email: 'a@example.com' }));
-  await writeToken('token.ok.json', fresh({ email: 'b@example.com', scopes: [READONLY, 'openid'] }));
+  await writeToken('token.ok.json', fresh({ email: 'b@example.com', scopes: [MODIFY, 'openid'] }));
   await writeToken('token.lack.json', fresh({ email: 'c@example.com', scopes: ['openid', EMAIL] }));
   const rows = JSON.parse(await capture(() => c.cmdAccounts([], { json: true })));
   const by = Object.fromEntries(rows.map((r) => [r.name, r]));
   assert.deepEqual(by.default, { name: 'default', email: 'a@example.com' });
-  assert.deepEqual(by.ok, { name: 'ok', email: 'b@example.com', scopes: [READONLY, 'openid'], missing: [] });
-  assert.deepEqual(by.lack, { name: 'lack', email: 'c@example.com', scopes: ['openid', EMAIL], missing: [READONLY] });
+  assert.deepEqual(by.ok, { name: 'ok', email: 'b@example.com', scopes: [MODIFY, 'openid'], missing: [] });
+  assert.deepEqual(by.lack, { name: 'lack', email: 'c@example.com', scopes: ['openid', EMAIL], missing: [MODIFY] });
 
   const text = await capture(() => c.cmdAccounts([], {}));
   assert.match(text, /^\*default a@example\.com\n/);
-  assert.match(text, /\nlack c@example\.com 권한 부족: '이메일 메시지 및 설정 보기'\(gmail\.readonly\)\n/);
+  assert.match(text, /\nlack c@example\.com 권한 부족: 'Gmail 이메일 읽기, 작성, 보내기'\(gmail\.modify\)\n/);
   assert.match(text, /\nok b@example\.com\n/);
 });
 
@@ -127,7 +130,7 @@ test('API 403 insufficient scopes: 원문 대신 빠진 권한과 다시 로그�
   await assert.rejects(api.listLabels(), (e) => {
     assert.equal(e.status, 403);
     assert.equal(e.message,
-      "이 계정은 '이메일 메시지 및 설정 보기'(gmail.readonly) 권한을 받지 않았습니다. " +
+      "이 계정은 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 권한을 받지 않았습니다. " +
       '`gmail auth --logout --account lack403` 뒤 `gmail auth --account lack403` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.');
     return true;
   });
@@ -138,4 +141,19 @@ test('다른 403 은 원문 그대로', async (t) => {
   await writeToken('token.other403.json', fresh());
   globalThis.fetch = async () => new Response(JSON.stringify({ error: { code: 403, message: 'Gmail API has not been used' } }), { status: 403 });
   await assert.rejects(api.listLabels(), /^Error: Gmail API 403: Gmail API has not been used$/);
+});
+
+test('쓰기 권한: 받은 권한에 gmail.modify 가 없으면 막고, 받았거나 모르면 막지 않는다', async (t) => {
+  useAccount('ro', t);
+  await writeToken('token.ro.json', fresh({ scopes: [READONLY, 'openid', EMAIL] }));
+  await assert.rejects(auth.requireWriteScope(), (e) => {
+    assert.equal(e.message,
+      '쓰기 권한이 없습니다. `gmail auth --logout --account ro` 뒤 `gmail auth --account ro` 로 다시 로그인하세요. ' +
+      "권한 화면에서 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 체크박스를 켜세요.");
+    return true;
+  });
+  await writeToken('token.ro.json', fresh({ scopes: [MODIFY, 'openid'] }));
+  await auth.requireWriteScope();
+  await writeToken('token.ro.json', fresh());
+  await auth.requireWriteScope();
 });
