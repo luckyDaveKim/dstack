@@ -26,7 +26,14 @@ gcal auth --credentials ~/Downloads/client_secret_XXXX.json
 
 브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gcal/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
 
-권한은 `https://www.googleapis.com/auth/calendar`(캘린더 읽고 쓰기)만 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar)` 체크박스를 꼭 켜세요. 끄고 로그인하면 일정을 볼 수 없습니다. 이미 그렇게 로그인했다면 명령이 아래처럼 알려 줍니다.
+권한은 `https://www.googleapis.com/auth/calendar`(캘린더 읽고 쓰기)만 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar)` 체크박스를 꼭 켜세요. 끄고 로그인하면 `gcal auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
+
+```
+gcal: 'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.
+권한 화면에서 'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar) 체크박스를 켜고 `gcal auth --account work` 로 다시 로그인하세요.
+```
+
+0.5.0 전에 체크박스를 끄고 로그인한 계정은 명령이 아래처럼 알려 줍니다.
 
 ```
 gcal: 이 계정은 'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar) 권한을 받지 않았습니다. `gcal auth --logout --account work` 뒤 `gcal auth --account work` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.

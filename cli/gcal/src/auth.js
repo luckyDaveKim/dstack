@@ -151,8 +151,18 @@ export async function login({ credentials } = {}) {
 }
 
 // 로그인 끝에 받은 토큰 응답을 저장한다. 테스트가 브라우저 없이 가짜 응답으로 부를 수 있게 떼어 둔다.
+// 꼭 필요한 권한이 빠졌으면 저장하지 않고 실패로 끝낸다 (그 계정의 예전 토큰은 그대로 둔다).
+// 응답에 scope 칸이 없으면 받은 권한을 모르므로 막지 않는다.
 export async function acceptLoginToken(tok) {
+  const missing = missingScopes(parseScopes(tok.scope));
+  if (missing?.length) throw new Error(loginMissingMessage(missing));
   return saveToken(tok, { email: await fetchEmail(tok.access_token) });
+}
+
+function loginMissingMessage(missing) {
+  const names = scopeNames(missing);
+  return `${names} 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.\n` +
+    `권한 화면에서 ${names} 체크박스를 켜고 \`${authHint()}\` 로 다시 로그인하세요.`;
 }
 
 // 기본 캘린더의 id가 계정 이메일이다. 실패해도 로그인은 그대로 둔다.

@@ -60,6 +60,34 @@ test('로그인 토큰 응답의 scope 를 토큰 파일에 적는다', async (t
   assert.equal(tok.email, 'me@example.com');
 });
 
+test('로그인 때 꼭 필요한 권한이 빠지면 저장하지 않고 안내로 실패한다, 예전 토큰은 그대로 둔다', async (t) => {
+  useAccount('partial', t);
+  let fetched = 0;
+  globalThis.fetch = async () => {
+    fetched++;
+    return new Response(JSON.stringify({ id: 'me@example.com' }), { status: 200 });
+  };
+  await auth.acceptLoginToken({ access_token: 'fake-new', refresh_token: 'fake-new-refresh', expires_in: 3599, scope: READONLY })
+    .then(() => assert.fail('실패해야 한다'), (e) => {
+      assert.equal(e.message,
+        `${NAME} 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.\n` +
+        `권한 화면에서 ${NAME} 체크박스를 켜고 \`gcal auth --account partial\` 로 다시 로그인하세요.`);
+    });
+  assert.equal(fetched, 0);
+  await assert.rejects(readToken('token.partial.json'), { code: 'ENOENT' });
+
+  await writeToken('token.partial.json', fresh({ email: 'me@example.com' }));
+  await assert.rejects(auth.acceptLoginToken({ access_token: 'fake-new', scope: READONLY }), /저장하지 않았습니다/);
+  assert.equal((await readToken('token.partial.json')).access_token, 'fake-access');
+});
+
+test('로그인 응답에 scope 칸이 없으면 모르므로 막지 않는다', async (t) => {
+  useAccount('noscope', t);
+  globalThis.fetch = async () => new Response(JSON.stringify({ id: 'me@example.com' }), { status: 200 });
+  await auth.acceptLoginToken({ access_token: 'fake-access', refresh_token: 'fake-refresh', expires_in: 3599 });
+  assert.equal((await readToken('token.noscope.json')).scopes, undefined);
+});
+
 test('refresh 응답에 scope 가 오면 예전 토큰에 채우고, 안 오면 있던 값을 둔다', async (t) => {
   useAccount('old', t);
   await writeToken('token.old.json', fresh({ expires_at: 0 }));
