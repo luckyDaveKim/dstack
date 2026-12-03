@@ -134,13 +134,23 @@ npm uninstall -g @dstack-cli/<이름>
 - 출력은 stdout, 알림과 오류는 stderr로 나눈다.
 - 각 CLI의 README에 설치, 처음 설정, 사용법, 업데이트, 파일, 개발 순서로 쓴다.
 - 이 문서의 [목록](#목록)에 한 줄 추가한다.
+- 첫 버전을 올리고 npmjs.com에 Trusted Publisher를 등록한다([배포](#배포)).
 
 ## 배포
 
-`cli/<이름>/package.json`의 `version`을 올려 커밋한 뒤(`chore: <이름> x.y.z`), 그 폴더에서 npm에 올립니다.
+`cli/<이름>/package.json`의 `version`을 올려 커밋하고(`chore: <이름> x.y.z`) main에 올리면 GitHub Actions의 [publish](../.github/workflows/publish.yml)가 배포합니다. `cli/` 아래 폴더마다 그 버전이 npm에 없으면 테스트를 돌리고 provenance를 붙여 올립니다. 한 패키지가 실패해도 나머지는 올리고, 실패한 패키지는 끝에 run 실패로 알립니다. Actions 화면에서 publish를 손으로 다시 돌릴 수도 있습니다.
 
-```sh
-npm publish
-```
+npm 토큰 대신 trusted publishing(OIDC)을 쓰므로 패키지마다 한 번 npmjs.com에서 등록합니다. 패키지 페이지의 Settings > Trusted Publisher에서 GitHub Actions를 고르고 아래처럼 채웁니다.
+
+| 칸 | 값 |
+| --- | --- |
+| Organization or user | `luckyDaveKim` |
+| Repository | `dstack` |
+| Workflow filename | `publish.yml` |
+| Environment name | 비워 둡니다 |
+
+등록은 npm에 이미 있는 패키지에만 할 수 있습니다. 새 CLI는 첫 버전만 그 폴더에서 `npm publish`로 올리고 바로 등록합니다. 등록 전에는 publish가 그 패키지에서 실패합니다.
+
+어떤 폴더를 올릴지는 `.github/scripts/unpublished.mjs`가 고릅니다. 로컬에서 `node .github/scripts/unpublished.mjs`로 목록을, `node --test .github/scripts/unpublished.test.mjs`로 테스트를 돌릴 수 있습니다.
 
 사용법이 바뀌는 변경은 메이저 버전을 올립니다. 자동 업데이트가 메이저 버전은 설치하지 않으므로 사용자가 모르는 사이에 사용법이 바뀌지 않습니다.

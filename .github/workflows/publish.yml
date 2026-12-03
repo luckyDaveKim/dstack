@@ -1,0 +1,68 @@
+name: publish
+
+# cli/<이름>/package.json 의 version 이 npm 에 없으면 테스트하고 올린다.
+# 토큰 없이 npm trusted publishing(OIDC)으로 올리므로, 패키지마다 npmjs.com 에서
+# Trusted Publisher 를 한 번 등록해야 한다(cli/README.md "배포").
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # trusted publishing 은 npm CLI 11.5.1 이상, Node 22.14.0 이상이 필요하다.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - run: npm install -g npm@^11.5.1
+
+      - name: 고르는 스크립트 테스트
+        run: node --test .github/scripts/unpublished.test.mjs
+
+      - name: npm 에 없는 버전 고르기
+        id: select
+        run: |
+          {
+            echo 'dirs<<EOF'
+            node .github/scripts/unpublished.mjs cli
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 테스트하고 올리기
+        env:
+          DIRS: ${{ steps.select.outputs.dirs }}
+        run: |
+          failed=()
+          while IFS= read -r dir; do
+            [ -n "$dir" ] || continue
+            echo "::group::$dir"
+            if (cd "$dir" && npm test && npm publish --provenance); then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::$dir 배포 실패"
+              failed+=("$dir")
+            fi
+          done <<< "$DIRS"
+          if [ -z "$DIRS" ]; then
+            echo "올릴 새 버전이 없습니다."
+          fi
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "실패: ${failed[*]}"
+            exit 1
+          fi
