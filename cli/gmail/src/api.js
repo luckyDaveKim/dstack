@@ -1,4 +1,4 @@
-import { getAccessToken, insufficientScopeMessage } from './auth.js';
+import { getAccessToken, insufficientScopeMessage, requireWriteScope, writeScopeMessage } from './auth.js';
 
 // 로그인 때 권한 화면에서 체크박스를 끄면 API가 이렇게 403을 준다.
 export const isInsufficientScope = (status, data) =>
@@ -8,14 +8,22 @@ export const isInsufficientScope = (status, data) =>
 
 const BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-// 읽기 전용 CLI라 GET만 쓴다.
-async function get(path, query = {}) {
+// write 면 부르기 전에 쓰기 권한을 확인하고, 권한 부족 403 을 쓰기 권한 안내로 바꾼다.
+async function request(method, path, { query = {}, body, write = false } = {}) {
+  if (write) await requireWriteScope();
   const url = new URL(BASE + path);
   for (const [k, v] of Object.entries(query)) {
     if (v === undefined) continue;
     for (const one of [v].flat()) url.searchParams.append(k, String(one));
   }
-  const send = async (token) => fetch(url, { method: 'GET', headers: { authorization: `Bearer ${token}` } });
+  const send = async (token) => fetch(url, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 
   let res = await send(await getAccessToken());
   if (res.status === 401) res = await send(await getAccessToken({ force: true }));
@@ -23,14 +31,17 @@ async function get(path, query = {}) {
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
     const msg = data?.error?.message || res.statusText;
-    const err = new Error(isInsufficientScope(res.status, data)
-      ? await insufficientScopeMessage()
-      : `Gmail API ${res.status}: ${msg}`);
+    let message = `Gmail API ${res.status}: ${msg}`;
+    if (isInsufficientScope(res.status, data)) message = write ? writeScopeMessage() : await insufficientScopeMessage();
+    const err = new Error(message);
     err.status = res.status;
     throw err;
   }
   return data;
 }
+
+const get = (path, query) => request('GET', path, { query });
+const post = (path, body) => request('POST', path, { body, write: true });
 
 const enc = encodeURIComponent;
 
@@ -64,6 +75,23 @@ export const getMessage = (id) => get(`/messages/${enc(id)}`, { format: 'full' }
 // 큰 본문은 body.data 대신 attachmentId로만 온다.
 export const getAttachment = (messageId, attachmentId) =>
   get(`/messages/${enc(messageId)}/attachments/${enc(attachmentId)}`);
+
+export const getDraft = (id) => get(`/drafts/${enc(id)}`, { format: 'full' });
+
+// ---------- 쓰기 (gmail.modify) ----------
+
+// 라벨 붙이기, 떼기. 읽음 표시(UNREAD), 보관(INBOX)도 라벨이다.
+export const modifyLabels = (id, { add = [], remove = [] }) =>
+  post(`/messages/${enc(id)}/modify`, { addLabelIds: add, removeLabelIds: remove });
+
+export const trashMessage = (id) => post(`/messages/${enc(id)}/trash`);
+
+// raw 는 RFC 2822 메일 전체를 base64url 로 바꾼 값.
+export const createDraft = (raw) => post('/drafts', { message: { raw } });
+
+export const sendDraft = (id) => post('/drafts/send', { id });
+
+export const sendMessage = (raw) => post('/messages/send', { raw });
 
 // 한꺼번에 너무 많이 부르지 않도록 n개씩 나눠 부른다.
 export async function mapLimit(items, n, fn) {

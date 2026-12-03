@@ -4,7 +4,7 @@ import * as c from '../src/commands.js';
 import { setAccount } from '../src/auth.js';
 import { VERSION, checkForUpdate } from '../src/update.js';
 
-const HELP = `gmail: Gmail 메일을 터미널에서 읽기 (읽기 전용)
+const HELP = `gmail: Gmail 메일을 터미널에서 읽고 쓰기
 
 사용법:
   gmail auth [--credentials <client_secret.json>]  로그인 (처음 한 번)
@@ -13,6 +13,17 @@ const HELP = `gmail: Gmail 메일을 터미널에서 읽기 (읽기 전용)
   gmail list [<검색어>] [-n <개수>] [--ids]         메일 목록, 최신순 (기본 ${c.DEFAULT_MAX}통)
       [-l <라벨>] [--since <시각>] [--body]
   gmail show <id>                                  메일 한 통 본문
+
+쓰기 (본문은 표준 입력으로만 받습니다):
+  gmail send --to <주소> [--cc <주소>] --subject <제목> --yes < 본문
+                                                   메일 보내기. --yes 가 없으면 미리 보기만
+  gmail draft create --to <주소> [--cc <주소>] --subject <제목> < 본문
+                                                   임시 보관함에 넣기
+  gmail draft send <id> --yes                      임시 보관함 메일 보내기. --yes 가 없으면 미리 보기만
+  gmail label add|remove <id> <라벨>               라벨 붙이기, 떼기 (라벨 이름이나 id)
+  gmail read <id>  /  gmail unread <id>            읽음, 안 읽음으로 표시
+  gmail archive <id>                               보관 (받은편지함에서 빼기)
+  gmail trash <id>                                 휴지통으로 옮기기
 
 공통 옵션:
   -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GMAIL_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
@@ -29,6 +40,13 @@ list 옵션:
                         예: 2026-12-01  2026-12-01T09:00  2026-12-01T00:00:00Z  1764547200000  30m  12h  7d
                         (시간대가 없으면 로컬 시각)
   --body                본문까지 함께. --json 이면 to, cc, text 칸이 더해짐
+
+쓰기 옵션:
+  --to <주소>, --cc <주소>  받는 사람, 참조. 여러 번 주거나 쉼표로 나눔. 예: --to '홍길동 <hong@example.com>'
+  -s, --subject <제목>      제목
+  -y, --yes                 정말 보내기 (send, draft send)
+  --dry-run                 바꾸거나 보내지 않고 할 일만 보여 주기 (쓰기 명령 모두)
+  예: echo "내일 회의는 10시입니다." | gmail send --to hong@example.com --subject 회의 --yes
 
 검색어 예: is:unread  in:inbox  from:boss@example.com  subject:회의  after:2026/12/01  has:attachment
   여러 개를 띄어 쓰면 모두 맞는 메일만 찾습니다. 공백이 든 검색어는 따옴표로 묶으세요.
@@ -55,6 +73,14 @@ const COMMON = {
   help: { type: 'boolean', short: 'h' },
 };
 
+const WRITE = { 'dry-run': { type: 'boolean' } };
+const COMPOSE = {
+  to: { type: 'string', multiple: true },
+  cc: { type: 'string', multiple: true },
+  subject: { type: 'string', short: 's' },
+  yes: { type: 'boolean', short: 'y' },
+};
+
 const COMMANDS = {
   auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' } }],
   accounts: [c.cmdAccounts, {}],
@@ -67,8 +93,16 @@ const COMMANDS = {
     body: { type: 'boolean' },
   }],
   show: [c.cmdShow, {}],
+  send: [c.cmdSend, { ...COMPOSE, ...WRITE }],
+  draft: [c.cmdDraft, { ...COMPOSE, ...WRITE }],
+  label: [c.cmdLabel, WRITE],
+  read: [c.cmdRead, WRITE],
+  unread: [c.cmdUnread, WRITE],
+  archive: [c.cmdArchive, WRITE],
+  trash: [c.cmdTrash, WRITE],
 };
-const ALIASES = { ls: 'list', search: 'list', read: 'show', cat: 'show', login: 'auth' };
+// 0.3.0 까지 read 는 show 의 별칭이었다. 0.4.0 부터 read 는 읽음 표시다.
+const ALIASES = { ls: 'list', search: 'list', cat: 'show', login: 'auth' };
 
 // `gmail -a work list` 처럼 명령 앞에 온 계정 옵션을 명령 뒤로 옮긴다.
 function hoistAccount(argv) {
