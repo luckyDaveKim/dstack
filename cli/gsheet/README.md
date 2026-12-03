@@ -1,0 +1,249 @@
+# gsheet
+
+Google Sheets 스프레드시트를 터미널에서 읽고 쓰는 CLI. 행을 더하고 범위에 값을 쓸 수 있습니다. 스프레드시트나 탭을 지우거나 공유를 바꾸는 명령은 없습니다. Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다.
+
+## 설치
+
+```sh
+npm install -g @dstack-cli/gsheet
+```
+
+소스에서 바로 쓰려면 `cli/gsheet`에서 `npm link`를 실행합니다.
+
+## 처음 설정
+
+Google API를 부르려면 내 OAuth 클라이언트가 하나 필요합니다. 한 번만 하면 됩니다.
+
+gsheet는 API 두 개를 씁니다. 둘 다 켜야 합니다.
+
+| API | 쓰는 곳 |
+| --- | --- |
+| `Google Sheets API` | `show`, `read`, `append`, `write` |
+| `Google Drive API` | `list` (스프레드시트 찾기) |
+
+### gcal을 이미 쓰고 있다면
+
+gcal과 같은 OAuth 클라이언트를 쓸 수 있습니다.
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 gcal 클라이언트를 만든 프로젝트를 고른다.
+2. **API 및 서비스 > 라이브러리**에서 `Google Sheets API`와 `Google Drive API`를 사용 설정한다.
+3. 로그인한다.
+
+```sh
+gsheet auth --credentials ~/.config/gcal/credentials.json
+```
+
+### 처음부터
+
+1. [Google Cloud Console](https://console.cloud.google.com/)에서 프로젝트를 하나 만들거나 고른다.
+2. **API 및 서비스 > 라이브러리**에서 `Google Sheets API`와 `Google Drive API`를 사용 설정한다.
+3. **OAuth 동의 화면**을 만든다. 사용자 유형은 `외부`, 테스트 사용자에 내 Google 계정을 넣는다.
+4. **사용자 인증 정보 > 사용자 인증 정보 만들기 > OAuth 클라이언트 ID**에서 애플리케이션 유형을 `데스크톱 앱`으로 만들고 JSON을 내려받는다.
+5. 로그인한다.
+
+```sh
+gsheet auth --credentials ~/Downloads/client_secret_XXXX.json
+```
+
+브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gsheet/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
+
+API를 켜지 않았으면 명령이 `Sheets API 403: Google Sheets API has not been used in project …`처럼 알립니다. 2번을 하고 몇 분 뒤 다시 실행하세요.
+
+### 권한
+
+아래 권한을 받습니다. 받는 권한은 `src/scopes.js` 한 곳에서 정합니다.
+
+| scope | 권한 화면 문구 | 쓰는 곳 |
+| --- | --- | --- |
+| `spreadsheets` | Google Sheets 스프레드시트 모두 보기, 수정, 생성, 삭제 | `show`, `read`, `append`, `write` |
+| `drive.metadata.readonly` | Google Drive 파일의 정보 보기 | `list` |
+| `openid email` | (기본 정보) | 계정 목록에 이메일 보이기 |
+
+권한 화면에서는 권한마다 체크박스가 나옵니다. 화면 문구는 짐작이라 scope 이름을 함께 적습니다. 위 두 체크박스를 꼭 켜세요. 하나라도 끄고 로그인하면 `gsheet auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
+
+```
+gsheet: 'Google Sheets 스프레드시트 모두 보기, 수정, 생성, 삭제'(spreadsheets) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.
+권한 화면에서 'Google Sheets 스프레드시트 모두 보기, 수정, 생성, 삭제'(spreadsheets) 체크박스를 켜고 `gsheet auth --account work` 로 다시 로그인하세요.
+```
+
+API가 권한 부족(403 insufficient authentication scopes)을 주면 원문 대신 아래처럼 알립니다.
+
+```
+gsheet: 이 계정은 'Google Sheets 스프레드시트 모두 보기, 수정, 생성, 삭제'(spreadsheets) 권한을 받지 않았습니다. `gsheet auth --logout --account work` 뒤 `gsheet auth --account work` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.
+```
+
+### 위험: 넓은 권한
+
+`spreadsheets` 권한은 내가 볼 수 있는 모든 스프레드시트를 읽고, 고치고, 지울 수 있는 권한입니다. gsheet에는 지우는 명령이 없지만, 토큰 파일(`~/.config/gsheet/token*.json`)이 새면 그 토큰으로 무엇이든 할 수 있습니다.
+
+- 토큰 파일을 다른 곳에 올리거나 남에게 보내지 마세요. 권한 600으로 저장합니다.
+- 다 쓴 계정은 `gsheet auth --logout --account <계정>`으로 토큰을 지우고, [Google 계정의 서드 파티 연결](https://myaccount.google.com/connections)에서 앱 권한도 끊으세요.
+- 쓰기 명령은 먼저 `--dry-run`으로 무엇이 바뀔지 보고 실행하세요. `write`는 있던 값을 덮어씁니다. 되돌리려면 Sheets의 **버전 기록**을 씁니다.
+
+받은 권한은 토큰 파일에 함께 적어 두고 `gsheet accounts`로 볼 수 있습니다 ([여러 계정](#여러-계정)).
+
+동의 화면이 "테스트" 상태면 refresh token이 7일 뒤 만료됩니다. 그때는 `gsheet auth`를 다시 실행하세요.
+
+## 사용법
+
+```sh
+gsheet list                              # 스프레드시트 20개, 바뀐 때 최신순
+gsheet list 예산 -n 50                   # 이름에 "예산"이 든 것 50개까지
+
+gsheet show <id>                         # 탭 목록과 크기
+gsheet read <id>                         # 첫 탭 전체
+gsheet read <id> --sheet 요약             # 그 탭 전체
+gsheet read <id> --sheet 요약 --range A1:D20
+gsheet read <id> --range "'요약'!B:B"     # 탭 이름을 범위에 넣어도 됩니다
+gsheet read <id> --csv > 요약.csv
+
+gsheet append <id> --sheet 요약 < rows.csv            # 표 끝에 행 더하기
+gsheet write <id> --sheet 요약 --range A1:C3 --dry-run < values.csv   # 무엇이 바뀔지 보기
+gsheet write <id> --sheet 요약 --range A1:C3 < values.csv   # 범위에 쓰기 (덮어씀)
+```
+
+`<id>`는 스프레드시트 id 또는 주소입니다. 주소 `https://docs.google.com/spreadsheets/d/<id>/edit`를 그대로 붙여 넣어도 됩니다.
+
+`list`는 내가 볼 수 있는 스프레드시트를 모두 찾습니다. 공유받은 것과 공유 드라이브에 있는 것도 들어가고, 휴지통에 있는 것은 뺍니다. 검색어는 이름에 그 글자가 든 것만 찾습니다.
+
+### 쓰기 (append, write)
+
+값은 인자가 아니라 표준 입력으로 받습니다. 긴 값을 인자로 주면 프로세스가 죽을 수 있어서입니다.
+
+- 입력이 `[`나 `{`로 시작하면 JSON, 아니면 CSV로 읽습니다.
+  - JSON: 행 배열 `[["서버", 1000], ["합계", "=SUM(B1:B1)"]]` 또는 `{"values": [...]}`. 칸에는 글자, 숫자, `true`/`false`, `null`(빈 칸)만 씁니다.
+  - CSV: RFC 4180. 따옴표 안의 쉼표와 줄바꿈을 그대로 둡니다.
+- 값은 손으로 친 것처럼 들어갑니다. `1,000`은 숫자, `2026-12-03`은 날짜, `=SUM(A1:A3)`은 수식이 됩니다. `--literal`을 주면 모두 글자 그대로 넣습니다.
+- `append`는 그 탭에서 값이 이어진 표를 찾아 바로 아래에 새 행을 끼워 넣습니다. `--sheet`를 안 주면 첫 탭에 더합니다.
+- `write`는 `--range` 범위의 값을 덮어씁니다. 입력이 범위보다 작으면 남는 칸은 그대로 두고, 크면 API가 오류를 줍니다.
+- `--dry-run`은 무엇이 바뀔지 보여 주기만 하고 바꾸지 않습니다. `write --dry-run`은 지금 값과 바꿀 값을 함께 보여 줍니다.
+
+```
+$ gsheet write <id> --sheet 요약 --range A1:B2 --dry-run < values.csv
+'요약'!A1:B2 에 2행 2열을 씁니다. --dry-run 이라 바꾸지 않았습니다.
+지금 값:
+항목	금액
+바꿀 값:
+항목	금액
+서버	1000
+
+$ gsheet write <id> --sheet 요약 --range A1:B2 < values.csv
+씀: '요약'!A1:B2 (2행 2열, 4칸)
+
+$ gsheet append <id> < rows.csv
+더함: '요약'!A4:B5 (2행)
+```
+
+### 출력
+
+```
+$ gsheet list
+12-01 14:00 예산 2027 #1AbC…
+2025-11-03 회의록 #1XyZ…
+
+$ gsheet show 1AbC…
+예산 2027
+https://docs.google.com/spreadsheets/d/1AbC…/edit
+탭 3개
+  요약  1000행 26열
+  차트  (차트)
+  팀별  50행 4열 (숨김)
+#1AbC…
+```
+
+- `list`의 시각은 바뀐 때입니다. 올해면 `월-일 시:분`, 아니면 `연-월-일`.
+- `show`의 크기는 탭의 격자 크기입니다. 값이 든 칸만 센 것이 아닙니다.
+- `read`는 셀에 보이는 값(서식을 입힌 값)을 한 행에 한 줄로, 칸은 탭 문자로 나눠 찍습니다. 칸 안의 줄바꿈과 탭은 공백으로 바꿉니다. 읽을 값이 없으면 `(빈 범위)`를 찍습니다.
+- `read --csv`는 RFC 4180 CSV를 찍습니다. Sheets API는 행 끝의 빈 칸을 빼고 주므로 가장 긴 행에 맞춰 빈 칸을 채웁니다.
+
+`--json`을 붙이면 API 응답을 JSON 한 줄로 찍습니다. 칸을 빼지 않습니다.
+
+| 명령 | `--json` 내용 |
+| --- | --- |
+| `list` | Drive API `files.list`의 `files` 배열. 파일마다 `id`, `name`, `mimeType`, `modifiedTime`, `createdTime`, `webViewLink`, `owners`, `lastModifyingUser` 등 |
+| `show` | Sheets API `spreadsheets.get` 응답 (`spreadsheetId`, `properties`, `sheets`, `spreadsheetUrl` 등) |
+| `read` | Sheets API `values.get` 응답 (`range`, `majorDimension`, `values`) |
+| `append` | Sheets API `values.append` 응답 (`tableRange`, `updates`) |
+| `write` | Sheets API `values.update` 응답 (`updatedRange`, `updatedRows`, `updatedColumns`, `updatedCells`) |
+| `append`, `write`에 `--dry-run` | `dryRun: true`, `range`, `valueInputOption`, `values`. `write`는 지금 값 `current`도 |
+| `accounts` | 계정마다 `name`, `email`, `scopes`, `missing` |
+
+`--raw`를 붙이면 `--json`과 같은 내용을 들여쓰기 해서 찍습니다.
+
+### 여러 계정
+
+Google 계정을 여러 개 등록해 두고 골라 쓸 수 있습니다. 계정 이름은 마음대로 정하면 되고, 처음 `auth`하는 이름이면 새 계정으로 추가됩니다.
+
+```sh
+gsheet auth --account work       # work 계정으로 로그인 (추가)
+gsheet accounts                  # 로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+gsheet -a work list              # work 계정의 스프레드시트
+gsheet -a work auth --logout     # work 계정만 로그아웃
+export GSHEET_ACCOUNT=work       # 기본으로 쓸 계정 바꾸기
+```
+
+`--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
+
+`gsheet accounts`는 꼭 필요한 권한을 받지 않은 계정의 줄 끝에 `권한 부족: …`을 붙입니다. `gsheet accounts --json`은 계정마다 아래 칸을 줍니다.
+
+| 칸 | 뜻 |
+| --- | --- |
+| `name` | 계정 이름 |
+| `email` | 계정 이메일 |
+| `scopes` | 받은 권한 목록 (Google 토큰 응답의 `scope`) |
+| `missing` | 받은 권한에서 빠진 꼭 필요한 권한. 다 받았으면 `[]` |
+
+토큰 응답에 받은 권한이 없었으면 `scopes`, `missing`이 없습니다. 토큰을 다음에 갱신할 때 Google이 받은 권한을 알려 주면 그때 채웁니다.
+
+동의 화면이 "테스트" 상태면 테스트 사용자로 등록된 계정만 로그인할 수 있습니다. 새 계정을 추가하기 전에 Google Cloud Console의 **Google 인증 플랫폼 > 대상 > 테스트 사용자**에 그 계정을 먼저 등록하세요. 등록하지 않으면 `access_denied`가 뜹니다. 자세한 순서는 [gcal README](../gcal/README.md#계정을-추가하기-전에-테스트-사용자-등록)와 같습니다.
+
+## 업데이트
+
+gsheet는 하루에 한 번 npm에서 새 버전을 확인합니다. 확인은 백그라운드에서 하므로 명령이 느려지지 않습니다.
+
+| `GSHEET_AUTO_UPDATE` | 동작 |
+| --- | --- |
+| `1` | 새 버전을 백그라운드에서 설치하고, 다음 실행 때 알려 줍니다 |
+| 설정 안 함, `0` | 새 버전이 있다고 알리기만 합니다 |
+
+```sh
+export GSHEET_AUTO_UPDATE=1
+```
+
+메이저 버전이 바뀌는 업데이트(예: 1.x에서 2.x)는 사용법이 달라질 수 있어서 `1`이어도 알리기만 합니다. `npm link`로 소스에서 실행할 때는 확인하지 않습니다. 알림은 터미널에서 실행할 때만 stderr로 찍히므로 스크립트 출력에는 섞이지 않습니다. `gsheet --version`으로 지금 버전을 볼 수 있습니다.
+
+직접 업데이트하려면:
+
+```sh
+npm install -g @dstack-cli/gsheet@latest
+```
+
+## 파일
+
+| 경로 | 내용 |
+| --- | --- |
+| `~/.config/gsheet/credentials.json` | OAuth 클라이언트 (`gsheet auth --credentials`가 복사) |
+| `~/.config/gsheet/token.json` | `default` 계정의 access token, refresh token, 이메일, 받은 권한(`scopes`) |
+| `~/.config/gsheet/token.<이름>.json` | 다른 계정의 토큰 |
+| `~/.config/gsheet/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
+
+`XDG_CONFIG_HOME`이 있으면 그 아래 `gsheet/`를 씁니다. `gsheet auth --logout`은 그 계정의 토큰만 지웁니다.
+
+## 개발
+
+```sh
+npm test
+```
+
+테스트는 가짜 fetch만 쓰고 Google에 붙지 않습니다.
+
+```
+bin/gsheet.js     인자 해석, 명령 분기
+src/commands.js   명령 구현, 출력 (TSV, CSV)
+src/input.js      표준 입력 읽기, CSV와 JSON 해석
+src/drive.js      Drive API로 파일 찾기 (gdoc, gdrive와 같은 파일)
+src/scopes.js     받는 권한
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 받은 권한 확인
+src/api.js        API 호출 (읽기는 GET, 쓰기는 POST, PUT)
+src/update.js     새 버전 확인과 자동 업데이트
+```
