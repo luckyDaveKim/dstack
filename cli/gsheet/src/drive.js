@@ -9,7 +9,7 @@ export const LIST_FIELDS =
   'owners(displayName,emailAddress),lastModifyingUser(displayName,emailAddress)';
 
 // Drive 검색어 안의 문자열 값. \ 와 ' 를 escape 한다.
-const quote = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+export const quote = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
 // 조건을 and 로 묶은 Drive 검색어. 휴지통은 늘 뺀다.
 // mimeType 이 / 로 끝나면 그 앞부분으로 시작하는 종류 전부 (예: image/).
@@ -45,10 +45,10 @@ export async function listFiles({ q, max = DEFAULT_MAX }) {
 export const getFile = (id, fields = '*') =>
   get(`${DRIVE}/${enc(id)}`, { fields, supportsAllDrives: true });
 
-// 파일 id 또는 Google 문서 주소(…/d/<id>/…, ?id=<id>)에서 id 를 꺼낸다.
+// 파일 id 또는 Google 주소(…/d/<id>/…, …/folders/<id>, ?id=<id>)에서 id 를 꺼낸다.
 export function parseId(input) {
   const s = String(input ?? '').trim().replace(/^#/, '');
-  return s.match(/\/d\/([\w-]+)/)?.[1] ?? s.match(/[?&]id=([\w-]+)/)?.[1] ?? s;
+  return s.match(/\/(?:d|folders)\/([\w-]+)/)?.[1] ?? s.match(/[?&]id=([\w-]+)/)?.[1] ?? s;
 }
 
 export function parseMax(v) {
