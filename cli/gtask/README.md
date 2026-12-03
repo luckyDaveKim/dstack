@@ -40,6 +40,14 @@ gtask auth --credentials ~/Downloads/client_secret_XXXX.json
 
 브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gtask/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
 
+권한은 `https://www.googleapis.com/auth/tasks`(할 일 읽고 쓰기)와, 계정 목록에 이메일을 보여 주려고 `openid email`을 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'모든 할 일 만들기, 수정, 정리, 삭제'(tasks)` 체크박스를 꼭 켜세요. 끄고 로그인하면 할 일을 볼 수 없습니다. 이미 그렇게 로그인했다면 명령이 아래처럼 알려 줍니다.
+
+```
+gtask: 이 계정은 '모든 할 일 만들기, 수정, 정리, 삭제'(tasks) 권한을 받지 않았습니다. `gtask auth --logout --account work` 뒤 `gtask auth --account work` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.
+```
+
+받은 권한은 토큰 파일에 함께 적어 두고 `gtask accounts`로 볼 수 있습니다 ([여러 계정](#여러-계정)).
+
 동의 화면이 "테스트" 상태면 refresh token이 7일 뒤 만료됩니다. 그때는 `gtask auth`를 다시 실행하거나, 동의 화면을 "프로덕션"으로 올리세요 (개인용이면 검수 없이 경고 화면만 뜹니다).
 
 ## 사용법
@@ -127,6 +135,17 @@ export GTASK_ACCOUNT=work       # 기본으로 쓸 계정 바꾸기
 
 `--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
 
+`gtask accounts`는 꼭 필요한 권한을 받지 않은 계정의 줄 끝에 `권한 부족: '모든 할 일 만들기, 수정, 정리, 삭제'(tasks)`를 붙입니다. `gtask accounts --json`은 계정마다 아래 칸을 줍니다.
+
+| 칸 | 뜻 |
+| --- | --- |
+| `name` | 계정 이름 |
+| `email` | 계정 이메일 |
+| `scopes` | 받은 권한 목록 (Google 토큰 응답의 `scope`) |
+| `missing` | 받은 권한에서 빠진 꼭 필요한 권한. 다 받았으면 `[]` |
+
+0.3.0 전에 로그인한 토큰에는 받은 권한이 적혀 있지 않아 `scopes`, `missing`이 없습니다. 토큰을 다음에 갱신할 때 Google이 받은 권한을 알려 주면 그때 채웁니다.
+
 동의 화면이 "테스트" 상태면 테스트 사용자로 등록된 계정만 로그인할 수 있습니다. 새 계정을 추가하기 전에 Google Cloud Console의 **Google 인증 플랫폼 > 대상 > 테스트 사용자**에 그 계정을 먼저 등록하세요. 등록하지 않으면 `access_denied`가 뜹니다. 자세한 순서는 [gcal README](../gcal/README.md#계정을-추가하기-전에-테스트-사용자-등록)와 같습니다.
 
 ### 업데이트
@@ -149,7 +168,7 @@ export GTASK_AUTO_UPDATE=1
 | 경로 | 내용 |
 | --- | --- |
 | `~/.config/gtask/credentials.json` | OAuth 클라이언트 (`gtask auth --credentials`가 복사) |
-| `~/.config/gtask/token.json` | `default` 계정의 access token, refresh token, 이메일 |
+| `~/.config/gtask/token.json` | `default` 계정의 access token, refresh token, 이메일, 받은 권한(`scopes`) |
 | `~/.config/gtask/token.<이름>.json` | 다른 계정의 토큰 |
 | `~/.config/gtask/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
 

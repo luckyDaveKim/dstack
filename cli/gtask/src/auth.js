@@ -7,6 +7,10 @@ import { join } from 'node:path';
 
 // openid email 은 계정 목록에 이메일을 보여 주려고 함께 받는다.
 const SCOPE = 'https://www.googleapis.com/auth/tasks openid email';
+// 이것 없이는 명령이 돌지 않는 권한과, Google 권한 화면에 뜨는 이름 (화면 문구는 짐작이라 scope 이름을 함께 쓴다).
+export const REQUIRED_SCOPES = {
+  'https://www.googleapis.com/auth/tasks': "'모든 할 일 만들기, 수정, 정리, 삭제'(tasks)",
+};
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
@@ -145,7 +149,12 @@ export async function login({ credentials } = {}) {
     redirect_uri: redirectUri,
     grant_type: 'authorization_code',
   });
-  await saveToken(tok, { email: emailFromIdToken(tok.id_token) });
+  await acceptLoginToken(tok);
+}
+
+// 로그인 끝에 받은 토큰 응답을 저장한다. 테스트가 브라우저 없이 가짜 응답으로 부를 수 있게 떼어 둔다.
+export async function acceptLoginToken(tok) {
+  return saveToken(tok, { email: emailFromIdToken(tok.id_token) });
 }
 
 // 로그인 응답의 id_token(JWT) 본문에서 이메일을 꺼낸다. 서명 검증은 필요 없다: 방금 Google에서 직접 받은 값이다.
@@ -157,12 +166,32 @@ export function emailFromIdToken(idToken) {
   }
 }
 
+// 토큰 응답의 scope 칸(공백으로 나눈 목록)을 배열로. 칸이 없으면 undefined (모름).
+export const parseScopes = (s) => (typeof s === 'string' ? s.split(/\s+/).filter(Boolean) : undefined);
+
+// 받은 권한 중 빠진 꼭 필요한 권한. 받은 권한을 모르면 undefined.
+export const missingScopes = (scopes) =>
+  scopes ? Object.keys(REQUIRED_SCOPES).filter((s) => !scopes.includes(s)) : undefined;
+
+export const scopeNames = (scopes) => scopes.map((s) => REQUIRED_SCOPES[s] ?? s).join(', ');
+
+// API가 403 insufficient authentication scopes 를 줄 때의 안내. 받은 권한을 알면 빠진 것만, 모르면 꼭 필요한 것 전부를 말한다.
+export async function insufficientScopeMessage() {
+  const tok = await readJson(tokenPath());
+  const missing = missingScopes(tok?.scopes);
+  const names = scopeNames(missing?.length ? missing : Object.keys(REQUIRED_SCOPES));
+  return `이 계정은 ${names} 권한을 받지 않았습니다. ` +
+    `\`gtask auth --logout --account ${account}\` 뒤 \`${authHint()}\` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.`;
+}
+
 async function saveToken(tok, prev = {}) {
   const data = {
     access_token: tok.access_token,
     refresh_token: tok.refresh_token || prev.refresh_token,
     expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000,
     email: prev.email,
+    // refresh 응답에 scope 가 없으면 전에 적어 둔 값을 둔다. 예전 토큰은 둘 다 없어 모름으로 남는다.
+    scopes: parseScopes(tok.scope) ?? prev.scopes,
   };
   await writeSecret(tokenPath(), data);
   return data;
@@ -172,7 +201,7 @@ export async function logout() {
   await rm(tokenPath(), { force: true });
 }
 
-// 로그인한 계정 목록: [{ name, email }]
+// 로그인한 계정 목록: [{ name, email, scopes, missing }]. 받은 권한을 모르는 예전 토큰은 scopes, missing 이 없다.
 export async function listAccounts() {
   let files;
   try {
@@ -185,7 +214,10 @@ export async function listAccounts() {
     .map((f) => (f === 'token.json' ? DEFAULT_ACCOUNT : f.match(/^token\.(.+)\.json$/)?.[1]))
     .filter(Boolean)
     .sort((a, b) => (a === DEFAULT_ACCOUNT ? -1 : b === DEFAULT_ACCOUNT ? 1 : a.localeCompare(b)));
-  return Promise.all(names.map(async (name) => ({ name, email: (await readJson(tokenPath(name)))?.email })));
+  return Promise.all(names.map(async (name) => {
+    const tok = await readJson(tokenPath(name));
+    return { name, email: tok?.email, scopes: tok?.scopes, missing: missingScopes(tok?.scopes) };
+  }));
 }
 
 // 유효한 access token을 돌려준다. 만료가 1분 안쪽이거나 force면 refresh token으로 새로 받는다.
