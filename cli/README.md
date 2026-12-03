@@ -32,6 +32,20 @@ naver-mail list --since <시각> --body --json -n 500
 
 메일마다 바뀌지 않는 `id`, 받은 시각 `date`, 보낸 사람 `from`, 받는 사람 `to`, 제목 `subject`, 본문 `text`(text/plain을 먼저, 없으면 HTML을 글자로)를 JSON 배열 한 줄로 줍니다. `show <id> --json`도 같은 칸을 줍니다. naver-mail은 메일함 이름 `box`도 주고, `id`는 `<UIDVALIDITY>-<UID>`입니다. 0.1.0에 있던 칸은 그대로 남아 있습니다. 칸마다 자세한 뜻은 [gmail](gmail/README.md), [naver-mail](naver-mail/README.md) README를 보세요.
 
+## Google CLI 권한 (gcal, gtask, gmail)
+
+Google 권한 화면에서는 권한마다 체크박스가 나옵니다. 아래 권한의 체크박스를 끄고 로그인하면 명령이 돌지 않습니다. 화면 문구는 짐작이라 scope 이름을 함께 적습니다.
+
+| CLI | 꼭 필요한 권한 | 권한 화면 문구 |
+| --- | --- | --- |
+| gcal (0.5.0부터) | `calendar` | Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제 |
+| gtask (0.3.0부터) | `tasks` | 모든 할 일 만들기, 수정, 정리, 삭제 |
+| gmail (0.3.0부터) | `gmail.readonly` | 이메일 메시지 및 설정 보기 |
+
+- `<이름> auth`는 이 권한을 받지 못하면 토큰을 저장하지 않고, 켤 체크박스를 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰은 그대로 둡니다.
+- 받은 권한은 토큰 파일에 `scopes`로 적습니다. `<이름> accounts --json`은 계정마다 `scopes`(받은 권한)와 `missing`(빠진 꼭 필요한 권한, 다 받았으면 `[]`)을 주고, 글자 출력은 권한이 빠진 계정 줄 끝에 `권한 부족: …`을 붙입니다. 위 버전 전에 로그인한 토큰은 받은 권한을 몰라 두 칸이 없고, 토큰을 갱신할 때 Google이 알려 주면 채웁니다.
+- API가 권한 부족(403 insufficient authentication scopes)을 주면 원문 대신 `<이름> auth --logout --account <계정>` 뒤 다시 로그인해 체크박스를 켜라고 알립니다.
+
 ## 설치
 
 Node 20 이상이 필요합니다.
