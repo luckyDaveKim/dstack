@@ -1,0 +1,34 @@
+{
+  "name": "@dstack-cli/gdrive",
+  "version": "0.1.0",
+  "description": "Google Drive 파일을 터미널에서 찾고, 받고, 올리는 CLI",
+  "keywords": [
+    "google-drive",
+    "drive",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "gdrive": "bin/gdrive.js"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luckyDaveKim/dstack.git",
+    "directory": "cli/gdrive"
+  },
+  "homepage": "https://github.com/luckyDaveKim/dstack/tree/main/cli/gdrive#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT"
+}

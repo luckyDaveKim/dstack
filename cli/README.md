@@ -9,6 +9,9 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 | [gcal](gcal/) | `@dstack-cli/gcal` | Google Calendar를 터미널에서 읽고 쓰기 |
 | [gtask](gtask/) | `@dstack-cli/gtask` | Google Tasks를 터미널에서 읽고 쓰기 |
 | [gmail](gmail/) | `@dstack-cli/gmail` | Gmail 메일을 터미널에서 읽고 보내기, 라벨과 읽음 표시 바꾸기 |
+| [gsheet](gsheet/) | `@dstack-cli/gsheet` | Google Sheets 스프레드시트를 터미널에서 읽고, 행 더하기와 값 쓰기 |
+| [gdoc](gdoc/) | `@dstack-cli/gdoc` | Google Docs 문서를 Markdown이나 글자로 읽고, 새 문서 만들기와 끝에 붙이기 |
+| [gdrive](gdrive/) | `@dstack-cli/gdrive` | Google Drive 파일을 찾고, 내려받고, 올리기와 폴더 만들기 |
 | [naver-mail](naver-mail/) | `@dstack-cli/naver-mail` | 네이버 메일을 터미널에서 읽기 (IMAP, 읽기 전용) |
 
 ## 메일 CLI (gmail, naver-mail)
@@ -32,15 +35,22 @@ naver-mail list --since <시각> --body --json -n 500
 
 메일마다 바뀌지 않는 `id`, 받은 시각 `date`, 보낸 사람 `from`, 받는 사람 `to`, 제목 `subject`, 본문 `text`(text/plain을 먼저, 없으면 HTML을 글자로)를 JSON 배열 한 줄로 줍니다. `show <id> --json`도 같은 칸을 줍니다. naver-mail은 메일함 이름 `box`도 주고, `id`는 `<UIDVALIDITY>-<UID>`입니다. 0.1.0에 있던 칸은 그대로 남아 있습니다. 칸마다 자세한 뜻은 [gmail](gmail/README.md), [naver-mail](naver-mail/README.md) README를 보세요.
 
-## Google CLI 권한 (gcal, gtask, gmail)
+## Google CLI 권한 (gcal, gtask, gmail, gsheet, gdoc, gdrive)
 
 Google 권한 화면에서는 권한마다 체크박스가 나옵니다. 아래 권한의 체크박스를 끄고 로그인하면 명령이 돌지 않습니다. 화면 문구는 짐작이라 scope 이름을 함께 적습니다.
 
-| CLI | 꼭 필요한 권한 | 권한 화면 문구 |
-| --- | --- | --- |
-| gcal (0.5.0부터) | `calendar` | Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제 |
-| gtask (0.3.0부터) | `tasks` | 모든 할 일 만들기, 수정, 정리, 삭제 |
-| gmail (0.4.0부터) | `gmail.modify` | Gmail 이메일 읽기, 작성, 보내기 |
+| CLI | 꼭 필요한 권한 | 권한 화면 문구 | 켜야 할 API |
+| --- | --- | --- | --- |
+| gcal (0.5.0부터) | `calendar` | Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제 | Google Calendar API |
+| gtask (0.3.0부터) | `tasks` | 모든 할 일 만들기, 수정, 정리, 삭제 | Google Tasks API |
+| gmail (0.4.0부터) | `gmail.modify` | Gmail 이메일 읽기, 작성, 보내기 | Gmail API |
+| gsheet (0.1.0부터) | `spreadsheets`, `drive.metadata.readonly` | Google Sheets 스프레드시트 모두 보기, 수정, 생성, 삭제 / Google Drive 파일의 정보 보기 | Google Sheets API, Google Drive API |
+| gdoc (0.1.0부터) | `documents`, `drive.metadata.readonly` | Google Docs 문서 모두 보기, 수정, 생성, 삭제 / Google Drive 파일의 정보 보기 | Google Docs API, Google Drive API |
+| gdrive (0.1.0부터) | `drive` | Google Drive 파일 모두 보기, 수정, 생성, 삭제 | Google Drive API |
+
+- API는 OAuth 클라이언트를 만든 Google Cloud 프로젝트의 **API 및 서비스 > 라이브러리**에서 켭니다. 같은 클라이언트를 여러 CLI가 같이 쓸 수 있습니다.
+- gsheet, gdoc, gdrive는 목록을 Drive API로 찾아서 `drive.metadata.readonly`(gdrive는 `drive`)도 받습니다. 받는 권한은 각 CLI의 `src/scopes.js` 한 곳에서 정합니다.
+- gsheet, gdoc, gdrive의 권한은 읽기와 쓰기를 함께 주는 넓은 권한입니다. 토큰 파일이 새면 그 토큰으로 파일을 지우거나 고칠 수 있습니다. 쓰기 명령은 `--dry-run`으로 무엇이 바뀔지 먼저 볼 수 있습니다. 자세한 것은 각 README의 "위험: 넓은 권한"을 보세요.
 
 - `<이름> auth`는 이 권한을 받지 못하면 토큰을 저장하지 않고, 켤 체크박스를 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰은 그대로 둡니다.
 - 받은 권한은 토큰 파일에 `scopes`로 적습니다. `<이름> accounts --json`은 계정마다 `scopes`(받은 권한)와 `missing`(빠진 꼭 필요한 권한, 다 받았으면 `[]`)을 주고, 글자 출력은 권한이 빠진 계정 줄 끝에 `권한 부족: …`을 붙입니다. 위 버전 전에 로그인한 토큰은 받은 권한을 몰라 두 칸이 없고, 토큰을 갱신할 때 Google이 알려 주면 채웁니다.

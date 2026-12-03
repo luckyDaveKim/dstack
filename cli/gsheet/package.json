@@ -1,0 +1,34 @@
+{
+  "name": "@dstack-cli/gsheet",
+  "version": "0.1.0",
+  "description": "Google Sheets 스프레드시트를 터미널에서 읽고 쓰는 CLI",
+  "keywords": [
+    "google-sheets",
+    "spreadsheet",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "gsheet": "bin/gsheet.js"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luckyDaveKim/dstack.git",
+    "directory": "cli/gsheet"
+  },
+  "homepage": "https://github.com/luckyDaveKim/dstack/tree/main/cli/gsheet#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT"
+}
