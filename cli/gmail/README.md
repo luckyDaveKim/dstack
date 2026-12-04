@@ -49,7 +49,7 @@ gmail: 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 권한을 받�
 권한 화면에서 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 체크박스를 켜고 `gmail auth --account work` 로 다시 로그인하세요.
 ```
 
-0.4.0 전에 로그인한 계정은 `gmail.readonly`만 받아서 읽기만 됩니다. `list`, `show`는 그대로 돌고, 쓰기 명령은 아래처럼 알린 뒤 1로 끝납니다. 받은 권한이 토큰에 적혀 있으면 API를 부르기 전에, 적혀 있지 않으면 API가 권한 부족(403)을 줄 때 알립니다.
+0.4.0 전에 로그인한 계정은 `gmail.readonly`만 받아서 읽기만 됩니다. `list`, `show`, `labels`는 그대로 돌고, 쓰기 명령은 아래처럼 알린 뒤 1로 끝납니다. 받은 권한이 토큰에 적혀 있으면 API를 부르기 전에, 적혀 있지 않으면 API가 권한 부족(403)을 줄 때 알립니다.
 
 ```
 gmail: 쓰기 권한이 없습니다. `gmail auth --logout --account work` 뒤 `gmail auth --account work` 로 다시 로그인하세요. 권한 화면에서 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 체크박스를 켜세요.
@@ -74,6 +74,7 @@ gmail list --since 7d                   # 최근 7일 동안 받은 메일
 gmail list --since 2026-12-01 --body    # 12월 1일 0시 이후, 본문까지
 
 gmail show <id>                         # 메일 한 통 본문
+gmail labels                            # 라벨 목록 (시스템 라벨과 내가 만든 라벨)
 ```
 
 ### 쓰기
@@ -123,6 +124,8 @@ gmail trash <id>                        # 휴지통으로 옮기기 (영구 삭�
 
 `-l`을 주지 않으면 0.1.0과 같이 스팸과 휴지통만 뺀 전부를 보여 줍니다. 기본값을 `INBOX`로 하면 `gmail list`의 결과가 줄고 `gmail list in:sent`가 비어서, 지금 쓰는 사람의 사용법이 바뀌지 않게 이렇게 정했습니다.
 
+`-l`에 줄 라벨 이름은 `gmail labels`로 봅니다.
+
 `--since`가 받는 모양:
 
 | 모양 | 뜻 |
@@ -134,6 +137,30 @@ gmail trash <id>                        # 휴지통으로 옮기기 (영구 삭�
 | `30m`, `12h`, `7d` | 지금부터 30분, 12시간, 7일 전 |
 
 `--since`는 검색어에 `after:<초>`를 붙여 찾고, 받아 온 뒤 받은 시각(`internalDate`)으로 한 번 더 거릅니다. `-n`보다 많이 받지는 않으니 많이 모을 때는 `-n`을 크게 주세요.
+
+### labels
+
+시스템 라벨(`INBOX`, `SENT` 등)과 내가 만든 라벨을 모두 보여 줍니다. 글자 출력은 두 줄이고 이름만 찍습니다. 이름은 `list -l`, `label add`에 그대로 씁니다.
+
+```
+시스템: CATEGORY_PERSONAL, DRAFT, IMPORTANT, INBOX, SENT, SPAM, STARRED, TRASH, UNREAD
+내 라벨: 가족, 회사/보고
+```
+
+`--json`을 붙이면 라벨마다 아래 칸을 JSON 배열 한 줄로 줍니다. 시스템 라벨이 먼저, 내가 만든 라벨이 뒤에 오고, 각각 이름순입니다. `--raw`는 API 응답의 라벨을 그대로 줍니다.
+
+| 칸 | 뜻 |
+| --- | --- |
+| `id` | 라벨 id. 시스템 라벨은 `INBOX`처럼 이름과 같고, 내가 만든 라벨은 `Label_7` 같은 값 |
+| `name` | 라벨 이름. 하위 라벨은 `회사/보고`처럼 `/`로 이어진 이름 |
+| `type` | `system` 또는 `user`(내가 만든 라벨) |
+
+```sh
+gmail labels --json
+gmail -a work labels --json     # work 계정의 라벨
+```
+
+라벨 목록은 읽기 권한(`gmail.readonly`)만으로 받습니다. 0.4.0 전에 로그인한 계정도 됩니다.
 
 ### 출력
 
