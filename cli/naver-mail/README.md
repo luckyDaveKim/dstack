@@ -162,12 +162,12 @@ export NAVER_MAIL_ACCOUNT=sub       # 이 셸에서 -a 없이 쓸 계정
 - 계정 이름은 네이버 아이디입니다. `sub`나 `sub@naver.com`을 넣으면 `sub`입니다. 소문자로 씁니다.
 - 기본 계정은 `~/.config/naver-mail/config.json`의 `default` 칸에 둡니다. 처음 저장한 계정이 기본 계정이 됩니다.
 - `--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 주지 않으면 기본 계정을 씁니다. `-a default`와 `NAVER_MAIL_ACCOUNT=default`도 기본 계정입니다. `default`는 계정 이름으로 쓸 수 없습니다.
-- 같은 아이디를 다시 저장하면 그 계정의 파일을 고칩니다. 0.3.0 전에 `auth --account sub`처럼 지은 이름도 그대로 씁니다.
+- 같은 아이디를 다시 저장하면 그 계정의 파일을 고칩니다. 0.4.0 전에 `auth --account sub`처럼 지은 이름도 그대로 씁니다.
 - 그 이름을 다른 아이디가 이미 쓰거나, `-a <이름>`과 넣은 아이디가 다르면 비밀번호를 묻기 전에 멈춥니다. 그때는 `naver-mail auth --name <이름>`으로 이름을 직접 줍니다.
 - 환경변수 `NAVER_MAIL_USER`, `NAVER_MAIL_PASSWORD`가 있으면 그 아이디의 계정이 기본 계정입니다. `accounts`에 `(환경변수)`가 붙고 `--json`에는 `env: true`가 붙습니다.
 - 기본 계정에서 로그아웃하면 기본 표시도 지웁니다. 그 뒤에는 `-a`를 주거나 `naver-mail accounts --set-default <이름>`으로 기본 계정을 고릅니다.
 
-0.3.0 전에 저장한 기본 계정은 `account.json`입니다. 0.3.0부터는 처음 쓸 때 적힌 아이디로 `account.<아이디>.json`으로 옮기고 그 계정을 기본 계정으로 둡니다. 다시 저장하지 않아도 됩니다. 그 이름을 다른 아이디가 쓰면 `account.json`을 그대로 두고 계정 이름 `default`로 씁니다.
+0.4.0 전에 저장한 기본 계정은 `account.json`입니다. 0.4.0부터는 처음 쓸 때 적힌 아이디로 `account.<아이디>.json`으로 옮기고 그 계정을 기본 계정으로 둡니다. 다시 저장하지 않아도 됩니다. 그 이름을 다른 아이디가 쓰면 `account.json`을 그대로 두고 계정 이름 `default`로 씁니다.
 
 `naver-mail accounts --json`은 계정마다 `name`(계정 이름), `user`(아이디), `default`(기본 계정이면 `true`)를 줍니다. 비밀번호는 주지 않습니다.
 
@@ -199,7 +199,7 @@ export NAVER_MAIL_AUTO_UPDATE=1
 | --- | --- |
 | `~/.config/naver-mail/account.<이름>.json` | 계정마다 아이디와 비밀번호 (권한 600) |
 | `~/.config/naver-mail/config.json` | 기본 계정 이름 (`default` 칸) |
-| `~/.config/naver-mail/account.json` | 0.3.0 전의 기본 계정. 처음 쓸 때 `account.<아이디>.json`으로 옮깁니다 |
+| `~/.config/naver-mail/account.json` | 0.4.0 전의 기본 계정. 처음 쓸 때 `account.<아이디>.json`으로 옮깁니다 |
 | `~/.config/naver-mail/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
 
 `XDG_CONFIG_HOME`이 있으면 그 아래 `naver-mail/`을 씁니다. `naver-mail auth --logout`은 그 계정의 파일만 지웁니다.
