@@ -24,7 +24,7 @@ Google API를 부르려면 내 OAuth 클라이언트가 하나 필요합니다. 
 gcal auth --credentials ~/Downloads/client_secret_XXXX.json
 ```
 
-브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gcal/token.json`에 저장됩니다 (권한 600). 이후로는 자동으로 갱신됩니다.
+브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gcal/token.<이름>.json`에 저장됩니다 (권한 600). 이름은 로그인한 계정 email의 `@` 앞부분이고, 처음 로그인한 계정이 기본 계정입니다 ([여러 계정](#여러-계정)). 이후로는 자동으로 갱신됩니다.
 
 권한은 `https://www.googleapis.com/auth/calendar`(캘린더 읽고 쓰기)만 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar)` 체크박스를 꼭 켜세요. 끄고 로그인하면 `gcal auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
 
@@ -108,17 +108,26 @@ export GCAL_CALENDAR=업무
 
 ### 여러 계정
 
-Google 계정을 여러 개 등록해 두고 골라 쓸 수 있습니다. 계정 이름은 마음대로 정하면 되고, 처음 `auth`하는 이름이면 새 계정으로 추가됩니다.
+Google 계정을 여러 개 등록해 두고 골라 쓸 수 있습니다.
 
 ```sh
-gcal auth --account work        # work 계정으로 로그인 (추가)
-gcal accounts                   # 로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+gcal auth                       # 계정 추가 (로그인). 이름은 email의 @ 앞부분
+gcal accounts                   # 로그인한 계정 목록 (* 표시가 기본 계정)
+gcal accounts --set-default work  # 기본 계정 바꾸기
 gcal -a work list week          # work 계정의 일정
 gcal -a work auth --logout      # work 계정만 로그아웃
-export GCAL_ACCOUNT=work        # 기본으로 쓸 계정 바꾸기
+export GCAL_ACCOUNT=work        # 이 셸에서 -a 없이 쓸 계정
 ```
 
-`--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 아무것도 주지 않으면 `default` 계정을 씁니다.
+- 계정 이름은 로그인한 Google 계정 email의 `@` 앞부분입니다. `1k2m3g4@gmail.com`이면 `1k2m3g4`입니다. 소문자로 쓰고, 영문, 숫자, `_ . -`가 아닌 글자는 `-`로 바꿉니다.
+- 기본 계정은 `~/.config/gcal/config.json`의 `default` 칸에 둡니다. 처음 로그인한 계정이 기본 계정이 됩니다.
+- `--account`(`-a`)는 명령 앞뒤 어디에 와도 됩니다. 주지 않으면 기본 계정을 씁니다. `-a default`와 `GCAL_ACCOUNT=default`도 기본 계정입니다. `default`는 계정 이름으로 쓸 수 없습니다.
+- 같은 email로 다시 로그인하면 그 계정의 토큰을 고칩니다. 0.6.0 전에 `auth --account work`처럼 지은 이름도 그대로 씁니다.
+- 그 이름을 다른 계정이 이미 쓰면(예: `me@gmail.com`이 `me`인데 `me@company.com`으로 로그인) 토큰을 저장하지 않고 알립니다. 그때는 `gcal auth --name me-company`처럼 이름을 직접 줍니다.
+- `gcal auth --account <이름>`은 그 계정에 다시 로그인할 때 씁니다. 브라우저에서 다른 계정을 고르면 토큰을 저장하지 않습니다.
+- 기본 계정에서 로그아웃하면 기본 표시도 지웁니다. 그 뒤에는 `-a`를 주거나 `gcal accounts --set-default <이름>`으로 기본 계정을 고릅니다.
+
+0.6.0 전에 로그인한 기본 계정의 토큰은 `token.json`입니다. 0.6.0부터는 처음 쓸 때 토큰에 적힌 email로 이름을 정해 `token.<이름>.json`으로 옮기고 그 계정을 기본 계정으로 둡니다. 다시 로그인하지 않아도 됩니다. 토큰에 email이 없으면 API로 한 번 묻습니다. email을 알아내지 못하거나 그 이름을 다른 계정이 쓰면 `token.json`을 그대로 두고 계정 이름 `default`로 씁니다.
 
 `gcal accounts`는 꼭 필요한 권한을 받지 않은 계정의 줄 끝에 `권한 부족: '…'(calendar)`를 붙입니다. `gcal accounts --json`은 계정마다 아래 칸을 줍니다.
 
@@ -126,6 +135,7 @@ export GCAL_ACCOUNT=work        # 기본으로 쓸 계정 바꾸기
 | --- | --- |
 | `name` | 계정 이름 |
 | `email` | 계정 이메일 |
+| `default` | 기본 계정이면 `true` |
 | `scopes` | 받은 권한 목록 (Google 토큰 응답의 `scope`) |
 | `missing` | 받은 권한에서 빠진 꼭 필요한 권한. 다 받았으면 `[]` |
 
@@ -138,7 +148,7 @@ OAuth 클라이언트(`credentials.json`)는 모든 계정이 함께 씁니다. 
 1. [Google Cloud Console](https://console.cloud.google.com/)에서 OAuth 클라이언트를 만든 프로젝트를 고른다.
 2. **Google 인증 플랫폼 > 대상**으로 간다.
 3. **테스트 사용자 > Add users**에 추가할 Google 계정 이메일을 넣고 저장한다.
-4. `gcal auth --account <이름>`으로 로그인한다. 브라우저에서 방금 등록한 계정을 고른다.
+4. `gcal auth`로 로그인한다. 브라우저에서 방금 등록한 계정을 고른다.
 
 테스트 사용자는 프로젝트마다 100명까지 등록할 수 있습니다. 테스트 상태에서는 계정마다 7일 뒤 로그인이 풀리므로 그때 `gcal auth --account <이름>`을 다시 실행합니다.
 
@@ -164,8 +174,9 @@ export GCAL_AUTO_UPDATE=1
 | 경로 | 내용 |
 | --- | --- |
 | `~/.config/gcal/credentials.json` | OAuth 클라이언트 (`gcal auth --credentials`가 복사) |
-| `~/.config/gcal/token.json` | `default` 계정의 access token, refresh token, 이메일, 받은 권한(`scopes`) |
-| `~/.config/gcal/token.<이름>.json` | 다른 계정의 토큰 |
+| `~/.config/gcal/token.<이름>.json` | 계정마다 access token, refresh token, 이메일, 받은 권한(`scopes`) |
+| `~/.config/gcal/config.json` | 기본 계정 이름 (`default` 칸) |
+| `~/.config/gcal/token.json` | 0.6.0 전의 기본 계정 토큰. 처음 쓸 때 `token.<이름>.json`으로 옮깁니다 |
 | `~/.config/gcal/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
 
 `XDG_CONFIG_HOME`이 있으면 그 아래 `gcal/`을 씁니다. `gcal auth --logout`은 그 계정의 토큰만 지웁니다.

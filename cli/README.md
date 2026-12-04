@@ -14,6 +14,23 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 | [gdrive](gdrive/) | `@dstack-cli/gdrive` | Google Drive 파일을 찾고, 내려받고, 올리기와 폴더 만들기 |
 | [naver-mail](naver-mail/) | `@dstack-cli/naver-mail` | 네이버 메일을 터미널에서 읽기 (IMAP, 읽기 전용) |
 
+## 계정 이름과 기본 계정
+
+모든 CLI가 계정을 여럿 둘 수 있고 같은 규칙을 씁니다 (Google CLI는 gtask 0.4.0, gcal 0.6.0, gmail 0.5.0, gsheet, gdoc, gdrive 0.2.0부터, naver-mail은 0.3.0부터).
+
+| 할 일 | 명령 |
+| --- | --- |
+| 계정 더하기 | `<이름> auth`. 계정 이름은 로그인한 계정 id다. Google은 email의 `@` 앞부분(`1k2m3g4@gmail.com`이면 `1k2m3g4`), naver-mail은 네이버 아이디 |
+| 이름을 직접 주기 | `<이름> auth --name <계정 이름>`. 그 이름을 다른 계정이 이미 쓰면 `auth`는 저장하지 않고 이것을 쓰라고 알린다 |
+| 계정 목록 | `<이름> accounts`. `*`가 기본 계정이다. `--json`은 계정마다 `name`, `default`(기본이면 `true`)와 email(naver-mail은 `user`)을 준다 |
+| 기본 계정 바꾸기 | `<이름> accounts --set-default <계정 이름>`. 처음 로그인한 계정이 기본 계정이 된다 |
+| 계정 골라 쓰기 | `-a <계정 이름>` 또는 `<이름 대문자>_ACCOUNT`. 주지 않거나 `default`를 주면 기본 계정이다 |
+
+- `default`는 계정 이름이 아니라 기본 계정을 가리키는 말입니다. 예전 스크립트의 `-a default`, `GTASK_ACCOUNT=default`는 그대로 돕니다.
+- 기본 계정은 `~/.config/<이름>/config.json`의 `default` 칸에 둡니다.
+- 예전 기본 계정 파일(`token.json`, naver-mail은 `account.json`)은 처음 쓸 때 계정 id 이름의 파일로 옮기고 그 계정을 기본 계정으로 둡니다. 다시 로그인하지 않아도 됩니다. id를 알아내지 못하면 그대로 두고 계정 이름 `default`로 씁니다.
+- 예전에 `auth --account work`처럼 지은 이름은 그대로 씁니다.
+
 ## 메일 CLI (gmail, naver-mail)
 
 두 CLI의 `list`는 같은 옵션을 더 받습니다 (0.2.0부터).
@@ -119,6 +136,7 @@ npm uninstall -g @dstack-cli/<이름>
 | 파일 | 내용 |
 | --- | --- |
 | `update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
+| `config.json` | 기본 계정 이름 (`default` 칸) |
 
 그 밖의 파일은 각 CLI의 README를 보세요.
 
@@ -131,6 +149,7 @@ npm uninstall -g @dstack-cli/<이름>
 - `<이름> --version`(`-v`)으로 버전을 찍는다.
 - 업데이트 확인은 `gcal/src/update.js`와 같은 방식으로 한다: 하루 한 번, 백그라운드, `<이름 대문자>_AUTO_UPDATE`, 메이저 버전은 알리기만, `npm link` 실행 시 건너뜀.
 - 설정은 `~/.config/<이름>/`(`XDG_CONFIG_HOME` 존중)에 두고, 토큰처럼 민감한 파일은 권한 600으로 저장한다.
+- 계정은 [계정 이름과 기본 계정](#계정-이름과-기본-계정)대로 둔다: 이름은 로그인한 계정 id, 기본 계정은 `config.json`의 `default`, `-a default`는 기본 계정.
 - 출력은 stdout, 알림과 오류는 stderr로 나눈다.
 - 각 CLI의 README에 설치, 처음 설정, 사용법, 업데이트, 파일, 개발 순서로 쓴다.
 - 이 문서의 [목록](#목록)에 한 줄 추가한다.
