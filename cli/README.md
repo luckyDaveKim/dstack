@@ -46,6 +46,8 @@ gmail `-l`을 주지 않을 때 `INBOX`로 거르지 않는 것은 0.1.0의 `gma
 
 `-l`에 줄 수 있는 라벨은 `gmail labels`로 봅니다. `gmail labels --json`은 라벨마다 `id`, `name`, `type`(`system` 또는 `user`)을 줍니다.
 
+naver-mail은 `naver-mail attachment <uid|id>`로 첨부 목록(이름, 크기, MIME 타입)을 보고, `--name <파일명> [-o <폴더>]`로 그 첨부 하나를 저장해 절대 경로를 찍습니다. 파일 이름의 경로 조각은 버리고, 같은 이름의 파일은 덮어쓰지 않습니다. 자세한 뜻은 [naver-mail README](naver-mail/README.md#첨부-내려받기-attachment)를 보세요.
+
 ### 다른 프로그램이 메일을 모을 때
 
 ```sh
