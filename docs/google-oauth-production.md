@@ -17,7 +17,7 @@ gcal, gtask, gmail, gsheet, gdoc, gdrive 가 쓰는 Google Cloud OAuth 앱은 �
 | `documents` | gdoc | 본문 읽기, 새 문서, 끝에 붙이기 | sensitive | [Docs scopes](https://developers.google.com/workspace/docs/api/auth) |
 | `calendar` | gcal | 일정 읽고 쓰기 | **확인 못함** (scope 페이지에 등급 표기가 없음) | |
 | `tasks` | gtask | 할 일 읽고 쓰기 | **확인 못함** (scope 페이지에 등급 표기가 없음) | |
-| `openid`, `email` | gtask, gmail, gsheet, gdoc, gdrive | 계정 목록에 이메일 보여 주기 | non-sensitive 라벨은 **확인 못함**. 7일 만료의 예외가 되는 기본 identity 범위(name, email, profile)에 듭니다 | [OAuth 2.0](https://developers.google.com/identity/protocols/oauth2) |
+| `openid`, `email` | gtask, gmail, gsheet, gdoc, gdrive | 계정 이름(email의 `@` 앞부분) 정하기, 계정 목록에 이메일 보여 주기 | non-sensitive 라벨은 **확인 못함**. 7일 만료의 예외가 되는 기본 identity 범위(name, email, profile)에 듭니다 | [OAuth 2.0](https://developers.google.com/identity/protocols/oauth2) |
 
 restricted scope 가 세 개 있으므로, 검증을 받으려면 restricted scope 검증(아래 길 C)이 필요합니다.
 
