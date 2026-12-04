@@ -7,9 +7,10 @@ import { VERSION, checkForUpdate } from '../src/update.js';
 const HELP = `gtask: Google Tasks를 터미널에서 읽고 쓰기
 
 사용법:
-  gtask auth [--credentials <client_secret.json>]  로그인 (처음 한 번)
+  gtask auth [--credentials <client_secret.json>] [--name <이름>]
+                                                   로그인. 계정 이름은 email의 @ 앞부분 (처음 로그인한 계정이 기본 계정)
   gtask auth --logout                              저장한 토큰 지우기
-  gtask accounts                                   로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+  gtask accounts [--set-default <이름>]              로그인한 계정 목록 (* 표시가 기본 계정), 기본 계정 바꾸기
   gtask lists                                      할 일 목록들 (* 표시가 기본 목록)
   gtask lists add <이름>                           새 목록 만들기
   gtask list [today|week|overdue|<날짜>]           할 일 보기 (기본: 안 끝낸 일 전부)
@@ -23,7 +24,7 @@ const HELP = `gtask: Google Tasks를 터미널에서 읽고 쓰기
   gtask clear [--yes]                              끝낸 일을 목록에서 숨기기
 
 공통 옵션:
-  -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GTASK_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
+  -a, --account <이름>  쓸 계정 (기본: 기본 계정, 환경변수 GTASK_ACCOUNT). default 는 기본 계정
   -l, --list <id|이름>  대상 목록 (기본: 기본 목록, 환경변수 GTASK_LIST). list에서는 여러 번 줄 수 있음
   --json                API 응답을 JSON 한 줄로 출력
   --raw                 --json과 같은 내용을 들여쓰기 해서 출력
@@ -39,9 +40,12 @@ list는 id를 숨깁니다. 끝내거나 고칠 일은 --ids (또는 -q 와 함�
   Google Tasks는 마감 시각을 저장하지 않아서 날짜만 씁니다.
 
 여러 계정:
-  gtask auth -a work        work 계정 추가 (로그인). 이름은 마음대로
-  gtask -a work list        work 계정으로 실행 (-a 는 명령 앞뒤 어디든)
-  export GTASK_ACCOUNT=work 기본 계정 바꾸기
+  gtask auth                       계정 추가 (로그인). 이름은 email의 @ 앞부분 (me@gmail.com 이면 me)
+  gtask auth --name work           이름을 직접 정해 추가 (그 이름을 다른 계정이 이미 쓸 때)
+  gtask accounts                   계정 목록 (* 표시가 기본 계정)
+  gtask accounts --set-default me  기본 계정 바꾸기
+  gtask -a me list                 me 계정으로 실행 (-a 는 명령 앞뒤 어디든)
+  export GTASK_ACCOUNT=me          이 셸에서 -a 없이 쓸 계정
   동의 화면이 "테스트" 상태면 추가할 계정을 먼저 Google Cloud Console의
   Google 인증 플랫폼 > 대상 > 테스트 사용자에 등록하세요. 안 하면 access_denied 가 뜹니다.
 
@@ -65,8 +69,8 @@ const TASK_FIELDS = {
 const YES = { yes: { type: 'boolean', short: 'y' } };
 
 const COMMANDS = {
-  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' } }],
-  accounts: [c.cmdAccounts, {}],
+  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' }, name: { type: 'string' } }],
+  accounts: [c.cmdAccounts, { 'set-default': { type: 'string' } }],
   lists: [c.cmdLists, {}],
   list: [c.cmdList, {
     done: { type: 'boolean' }, query: { type: 'string', short: 'q' },

@@ -1,6 +1,6 @@
 {
   "name": "@dstack-cli/gdoc",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Google Docs 문서를 터미널에서 읽고 쓰는 CLI",
   "keywords": [
     "google-docs",

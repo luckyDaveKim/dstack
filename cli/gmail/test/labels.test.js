@@ -13,11 +13,11 @@ const dir = join(home, 'gmail');
 await mkdir(dir, { recursive: true });
 const READONLY = 'https://www.googleapis.com/auth/gmail.readonly';
 const MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
-const token = (access, scopes) =>
-  JSON.stringify({ refresh_token: 'r', access_token: access, expires_at: Date.now() + 3_600_000, scopes });
-// default 계정은 0.4.0 전처럼 읽기 권한만 받았다.
-await writeFile(join(dir, 'token.json'), token('fake-default', [READONLY, 'openid']));
-await writeFile(join(dir, 'token.work.json'), token('fake-work', [MODIFY, 'openid']));
+const token = (access, scopes, email) =>
+  JSON.stringify({ refresh_token: 'r', access_token: access, expires_at: Date.now() + 3_600_000, scopes, email });
+// 기본 계정은 0.4.0 전처럼 읽기 권한만 받았다. 예전 token.json 이라 처음 쓸 때 token.me.json 으로 옮겨진다.
+await writeFile(join(dir, 'token.json'), token('fake-default', [READONLY, 'openid'], 'me@example.com'));
+await writeFile(join(dir, 'token.work.json'), token('fake-work', [MODIFY, 'openid'], 'work@example.com'));
 const auth = await import('../src/auth.js');
 const c = await import('../src/commands.js');
 

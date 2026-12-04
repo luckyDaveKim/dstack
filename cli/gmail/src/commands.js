@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import { currentAccount, listAccounts, login, logout, requireWriteScope, scopeNames } from './auth.js';
+import { listAccounts, login, logout, requireWriteScope, scopeNames, setDefaultAccount } from './auth.js';
 import {
   attachments, bodyText, decodeEntities, findBodyPart, header, isUnread, receivedAt, rfc3339, senderName,
   sizeText, splitAddresses, whenText,
@@ -127,23 +127,26 @@ export function printMessage(m, { now = new Date() } = {}) {
 // ---------- 명령 ----------
 
 export async function cmdAuth(_pos, opts) {
-  const name = currentAccount();
   if (opts.logout) {
-    await logout();
-    out(`${name} 계정에서 로그아웃했습니다.`);
+    out(`${await logout()} 계정에서 로그아웃했습니다.`);
     return;
   }
-  await login({ credentials: opts.credentials });
-  const me = (await listAccounts()).find((a) => a.name === name);
-  out(`${name} 계정으로 로그인했습니다${me?.email ? ` (${me.email})` : ''}.`);
+  const me = await login({ credentials: opts.credentials, name: opts.name });
+  out(`${me.name} 계정으로 로그인했습니다${me.email ? ` (${me.email})` : ''}. ` +
+    (me.isDefault ? '기본 계정입니다.' : `기본 계정으로 쓰려면 \`gmail accounts --set-default ${me.name}\` 를 실행하세요.`));
 }
 
 export async function cmdAccounts(_pos, opts) {
+  const def = opts['set-default'];
+  if (def) {
+    await setDefaultAccount(def);
+    return out(`기본 계정을 ${def} 로 바꿨습니다.`);
+  }
   const accounts = await listAccounts();
   if (opts.json) return json(accounts, opts);
   if (!accounts.length) return out('로그인한 계정 없음. `gmail auth` 로 로그인하세요.');
   for (const a of accounts) {
-    const mark = a.name === currentAccount() ? '*' : '';
+    const mark = a.default ? '*' : '';
     const lack = a.missing?.length ? ` 권한 부족: ${scopeNames(a.missing)}` : '';
     out(`${mark}${a.name}${a.email ? ` ${a.email}` : ''}${lack}`);
   }

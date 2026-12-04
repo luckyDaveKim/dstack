@@ -8,9 +8,10 @@ import { VERSION, checkForUpdate } from '../src/update.js';
 const HELP = `gdoc: Google Docs 문서를 터미널에서 읽고 쓰기
 
 사용법:
-  gdoc auth [--credentials <client_secret.json>]  로그인 (처음 한 번)
+  gdoc auth [--credentials <client_secret.json>] [--name <이름>]
+                                                  로그인. 계정 이름은 email의 @ 앞부분 (처음 로그인한 계정이 기본 계정)
   gdoc auth --logout                              저장한 토큰 지우기
-  gdoc accounts                                   로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+  gdoc accounts [--set-default <이름>]              로그인한 계정 목록 (* 표시가 기본 계정), 기본 계정 바꾸기
   gdoc list [<검색어>] [-n <개수>]                 문서 목록, 바뀐 때 최신순 (기본 ${DEFAULT_MAX}개)
   gdoc show <id>                                  제목, 바뀐 때, 고친 사람, 주인
   gdoc read <id> [--markdown | --text | --json]   본문 (기본: Markdown. 탭이 여럿이면 모든 탭)
@@ -20,7 +21,7 @@ const HELP = `gdoc: Google Docs 문서를 터미널에서 읽고 쓰기
 <id> 는 문서 id 나 주소 (https://docs.google.com/document/d/<id>/edit).
 
 공통 옵션:
-  -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GDOC_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
+  -a, --account <이름>  쓸 계정 (기본: 기본 계정, 환경변수 GDOC_ACCOUNT). default 는 기본 계정
   --json                API 응답을 JSON 한 줄로 출력
   --raw                 --json과 같은 내용을 들여쓰기 해서 출력
 
@@ -34,9 +35,12 @@ list 옵션:
   --dry-run             무엇이 바뀔지 보여 주기만 하고 바꾸지 않음
 
 여러 계정:
-  gdoc auth -a work        work 계정 추가 (로그인). 이름은 마음대로
-  gdoc -a work list        work 계정으로 실행 (-a 는 명령 앞뒤 어디든)
-  export GDOC_ACCOUNT=work 기본 계정 바꾸기
+  gdoc auth                       계정 추가 (로그인). 이름은 email의 @ 앞부분 (me@gmail.com 이면 me)
+  gdoc auth --name work           이름을 직접 정해 추가 (그 이름을 다른 계정이 이미 쓸 때)
+  gdoc accounts                   계정 목록 (* 표시가 기본 계정)
+  gdoc accounts --set-default me  기본 계정 바꾸기
+  gdoc -a me list                 me 계정으로 실행 (-a 는 명령 앞뒤 어디든)
+  export GDOC_ACCOUNT=me          이 셸에서 -a 없이 쓸 계정
   동의 화면이 "테스트" 상태면 추가할 계정을 먼저 Google Cloud Console의
   Google 인증 플랫폼 > 대상 > 테스트 사용자에 등록하세요. 안 하면 access_denied 가 뜹니다.
 
@@ -54,8 +58,8 @@ const COMMON = {
 const WRITE = { text: { type: 'boolean' }, 'dry-run': { type: 'boolean' } };
 
 const COMMANDS = {
-  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' } }],
-  accounts: [c.cmdAccounts, {}],
+  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' }, name: { type: 'string' } }],
+  accounts: [c.cmdAccounts, { 'set-default': { type: 'string' } }],
   list: [c.cmdList, { query: { type: 'string', short: 'q' }, max: { type: 'string', short: 'n' } }],
   show: [c.cmdShow, {}],
   read: [c.cmdRead, { markdown: { type: 'boolean' }, text: { type: 'boolean' } }],

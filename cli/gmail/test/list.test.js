@@ -10,7 +10,7 @@ const home = await mkdtemp(join(tmpdir(), 'gmail-list-'));
 process.env.XDG_CONFIG_HOME = home;
 await mkdir(join(home, 'gmail'), { recursive: true });
 await writeFile(join(home, 'gmail', 'token.json'),
-  JSON.stringify({ refresh_token: 'r', access_token: 'fake', expires_at: Date.now() + 3_600_000 }));
+  JSON.stringify({ email: 'me@example.com', refresh_token: 'r', access_token: 'fake', expires_at: Date.now() + 3_600_000 }));
 const c = await import('../src/commands.js');
 
 test.after(() => rm(home, { recursive: true, force: true }));

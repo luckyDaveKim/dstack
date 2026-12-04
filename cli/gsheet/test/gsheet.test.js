@@ -10,7 +10,7 @@ process.env.XDG_CONFIG_HOME = home;
 await mkdir(join(home, 'gsheet'), { recursive: true });
 await writeFile(
   join(home, 'gsheet', 'token.json'),
-  JSON.stringify({ access_token: 'fake', refresh_token: 'fake-r', expires_at: Date.now() + 3_600_000 }),
+  JSON.stringify({ email: 'me@example.com', access_token: 'fake', refresh_token: 'fake-r', expires_at: Date.now() + 3_600_000 }),
 );
 const c = await import('../src/commands.js');
 const d = await import('../src/drive.js');

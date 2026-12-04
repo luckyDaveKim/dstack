@@ -1,6 +1,6 @@
 {
   "name": "@dstack-cli/gdrive",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Google Drive 파일을 터미널에서 찾고, 받고, 올리는 CLI",
   "keywords": [
     "google-drive",

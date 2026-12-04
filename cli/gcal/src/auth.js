@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,22 +16,43 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 export const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gcal');
 const CREDENTIALS = join(CONFIG_DIR, 'credentials.json');
 
-// 계정마다 토큰을 따로 둔다. default는 예전부터 쓰던 token.json, 나머지는 token.<이름>.json.
+// 계정 이름은 로그인한 Google 계정 email의 @ 앞부분이다 (1k2m3g4@gmail.com 이면 1k2m3g4).
+// 토큰은 계정마다 token.<이름>.json, 기본 계정은 config.json의 default 칸에 둔다.
+// default는 이름이 아니라 기본 계정을 가리키는 말이다 (-a default, GCAL_ACCOUNT=default).
+// 예전 기본 계정의 token.json은 처음 쓸 때 email로 이름을 정해 token.<이름>.json으로 옮기고 기본으로 둔다.
+// email을 알아내지 못하거나 그 이름을 다른 계정이 쓰면 token.json을 그대로 두고 이름 default로 쓴다.
 export const DEFAULT_ACCOUNT = 'default';
-let account = DEFAULT_ACCOUNT;
+const LEGACY_TOKEN = join(CONFIG_DIR, 'token.json');
+const CONFIG = join(CONFIG_DIR, 'config.json');
+// -a로 준 계정 이름. null이면 기본 계정
+let account = null;
+
+function checkName(name) {
+  if (!/^[\w.-]+$/.test(name)) throw new Error(`계정 이름에는 영문, 숫자, _ . - 만 쓸 수 있습니다: ${name}`);
+}
 
 export function setAccount(name) {
   if (!name) return;
-  if (!/^[\w.-]+$/.test(name)) throw new Error(`계정 이름에는 영문, 숫자, _ . - 만 쓸 수 있습니다: ${name}`);
-  account = name;
+  checkName(name);
+  account = name === DEFAULT_ACCOUNT ? null : name;
 }
 
-export const currentAccount = () => account;
+// -a로 준 이름. 주지 않았으면 default
+export const currentAccount = () => account ?? DEFAULT_ACCOUNT;
 
-const authHint = () => (account === DEFAULT_ACCOUNT ? 'gcal auth' : `gcal auth --account ${account}`);
+const authHint = (name = account) =>
+  (!name || name === DEFAULT_ACCOUNT ? 'gcal auth' : `gcal auth --account ${name}`);
 
-const tokenPath = (name = account) =>
-  join(CONFIG_DIR, name === DEFAULT_ACCOUNT ? 'token.json' : `token.${name}.json`);
+const tokenPath = (name) => (name === DEFAULT_ACCOUNT ? LEGACY_TOKEN : join(CONFIG_DIR, `token.${name}.json`));
+
+// email의 @ 앞부분을 계정 이름으로. 소문자로 쓰고 영문, 숫자, _ . - 가 아닌 글자는 - 로 바꾼다.
+// 영문이나 숫자로 시작하지 않거나 default면 만들지 못한다 (undefined).
+export function nameFromEmail(email) {
+  const name = String(email ?? '').split('@')[0].trim().toLowerCase().replace(/[^\w.-]/g, '-');
+  return /^[a-z0-9]/.test(name) && name !== DEFAULT_ACCOUNT ? name : undefined;
+}
+
+const sameEmail = (a, b) => Boolean(a && b) && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 async function readJson(path) {
   try {
@@ -45,6 +66,15 @@ async function readJson(path) {
 async function writeSecret(path, data) {
   await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
   await writeFile(path, JSON.stringify(data, null, 2), { mode: 0o600 });
+}
+
+async function readConfig() {
+  return (await readJson(CONFIG)) ?? {};
+}
+
+async function writeConfig(data) {
+  await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  await writeFile(CONFIG, JSON.stringify(data, null, 2) + '\n');
 }
 
 async function loadClient() {
@@ -81,7 +111,7 @@ function openBrowser(url) {
 }
 
 // 루프백 주소로 리디렉트를 받는 설치형 앱 OAuth 흐름 (PKCE 사용).
-export async function login({ credentials } = {}) {
+export async function login({ credentials, name } = {}) {
   if (credentials) {
     await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
     await copyFile(credentials, CREDENTIALS);
@@ -147,16 +177,63 @@ export async function login({ credentials } = {}) {
     redirect_uri: redirectUri,
     grant_type: 'authorization_code',
   });
-  await acceptLoginToken(tok);
+  return acceptLoginToken(tok, { name });
 }
 
-// 로그인 끝에 받은 토큰 응답을 저장한다. 테스트가 브라우저 없이 가짜 응답으로 부를 수 있게 떼어 둔다.
+// 로그인 끝에 받은 토큰 응답을 저장하고 { name, email, isDefault }를 돌려준다.
+// 테스트가 브라우저 없이 가짜 응답으로 부를 수 있게 떼어 둔다.
 // 꼭 필요한 권한이 빠졌으면 저장하지 않고 실패로 끝낸다 (그 계정의 예전 토큰은 그대로 둔다).
 // 응답에 scope 칸이 없으면 받은 권한을 모르므로 막지 않는다.
-export async function acceptLoginToken(tok) {
+// 기본 계정이 없으면 이 계정이 기본이 된다.
+export async function acceptLoginToken(tok, { name: given } = {}) {
   const missing = missingScopes(parseScopes(tok.scope));
   if (missing?.length) throw new Error(loginMissingMessage(missing));
-  return saveToken(tok, { email: await fetchEmail(tok.access_token) });
+  const email = await fetchEmail(tok.access_token);
+  const name = await loginName(email, given);
+  await saveToken(name, tok, { email });
+  const config = await readConfig();
+  if (!config.default && name !== DEFAULT_ACCOUNT && !(await readJson(LEGACY_TOKEN))) {
+    await writeConfig({ ...config, default: name });
+  }
+  return { name, email, isDefault: (await defaultName()) === name };
+}
+
+// 로그인한 계정을 저장할 이름. --name으로 준 이름, 같은 email로 로그인한 계정이 있으면 그 이름,
+// 아니면 email의 @ 앞부분이다. -a로 이름을 주었으면 로그인한 계정이 그 이름이어야 한다.
+// 그 이름을 다른 계정이 쓰고 있으면 저장하지 않는다 (--name으로 다른 이름을 준다).
+async function loginName(email, given) {
+  await migrateLegacyToken();
+  if (given) {
+    checkName(given);
+    if (given === DEFAULT_ACCOUNT) throw new Error('default는 기본 계정을 가리키는 말이라 계정 이름으로 쓸 수 없습니다.');
+    if (account && account !== given) throw new Error(`-a ${account} 와 --name ${given} 이 다릅니다. 하나만 주세요.`);
+  }
+  const saved = await Promise.all((await tokenNames()).map(async (n) => ({ name: n, email: (await readJson(tokenPath(n)))?.email })));
+  const same = email ? saved.find((a) => sameEmail(a.email, email)) : undefined;
+  const wanted = given ?? account;
+  if (same) {
+    if (wanted && wanted !== same.name) {
+      throw new Error(`${email} 계정은 이미 ${same.name} 이름으로 로그인되어 있어 ${wanted} 이름으로 저장하지 않았습니다.`);
+    }
+    return same.name;
+  }
+  const auto = nameFromEmail(email);
+  const name = wanted ?? auto;
+  if (!name) {
+    throw new Error(`${email ? `${email} 에서 계정 이름을 만들지 못해` : '로그인한 계정의 email을 알아내지 못해'} 토큰을 저장하지 않았습니다. ` +
+      '`gcal auth --name <이름>` 으로 이름을 주세요.');
+  }
+  const there = saved.find((a) => a.name === name);
+  // 그 이름의 토큰은 다른 계정의 것이다. email을 모르는 예전 토큰은 이름을 직접 주었을 때만 덮어쓴다.
+  if (there && (there.email || !wanted)) {
+    throw new Error(`${name} 이름은 이미 다른 계정${there.email ? `(${there.email})` : ''}이 씁니다. 토큰을 저장하지 않았습니다. ` +
+      '`gcal auth --name <이름>` 으로 다른 이름을 주세요.');
+  }
+  if (account && !given && email && auto !== account && !there) {
+    throw new Error(`로그인한 계정(${email})이 ${account} 계정이 아니라 토큰을 저장하지 않았습니다. ` +
+      `이 계정을 ${account} 이름으로 더하려면 \`gcal auth --name ${account}\` 를 쓰세요.`);
+  }
+  return name;
 }
 
 function loginMissingMessage(missing) {
@@ -188,14 +265,15 @@ export const scopeNames = (scopes) => scopes.map((s) => REQUIRED_SCOPES[s] ?? s)
 
 // API가 403 insufficient authentication scopes 를 줄 때의 안내. 받은 권한을 알면 빠진 것만, 모르면 꼭 필요한 것 전부를 말한다.
 export async function insufficientScopeMessage() {
-  const tok = await readJson(tokenPath());
+  const name = await resolveAccount();
+  const tok = await readJson(tokenPath(name));
   const missing = missingScopes(tok?.scopes);
   const names = scopeNames(missing?.length ? missing : Object.keys(REQUIRED_SCOPES));
   return `이 계정은 ${names} 권한을 받지 않았습니다. ` +
-    `\`gcal auth --logout --account ${account}\` 뒤 \`${authHint()}\` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.`;
+    `\`gcal auth --logout --account ${name}\` 뒤 \`${authHint(name)}\` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.`;
 }
 
-async function saveToken(tok, prev = {}) {
+async function saveToken(name, tok, prev = {}) {
   const data = {
     access_token: tok.access_token,
     refresh_token: tok.refresh_token || prev.refresh_token,
@@ -204,16 +282,21 @@ async function saveToken(tok, prev = {}) {
     // refresh 응답에 scope 가 없으면 전에 적어 둔 값을 둔다. 예전 토큰은 둘 다 없어 모름으로 남는다.
     scopes: parseScopes(tok.scope) ?? prev.scopes,
   };
-  await writeSecret(tokenPath(), data);
+  await writeSecret(tokenPath(name), data);
   return data;
 }
 
+// 지금 쓸 계정의 토큰을 지우고 그 이름을 돌려준다. 기본 계정이었으면 기본 표시도 지운다.
 export async function logout() {
-  await rm(tokenPath(), { force: true });
+  const name = await resolveAccount();
+  await rm(tokenPath(name), { force: true });
+  const { default: def, ...rest } = await readConfig();
+  if (def === name) await writeConfig(rest);
+  return name;
 }
 
-// 로그인한 계정 목록: [{ name, email, scopes, missing }]. 받은 권한을 모르는 예전 토큰은 scopes, missing 이 없다.
-export async function listAccounts() {
+// 토큰 파일이 있는 계정 이름. 옮기지 못한 token.json은 default
+async function tokenNames() {
   let files;
   try {
     files = await readdir(CONFIG_DIR);
@@ -221,21 +304,99 @@ export async function listAccounts() {
     if (e.code === 'ENOENT') return [];
     throw e;
   }
-  const names = files
+  return files
     .map((f) => (f === 'token.json' ? DEFAULT_ACCOUNT : f.match(/^token\.(.+)\.json$/)?.[1]))
-    .filter(Boolean)
-    .sort((a, b) => (a === DEFAULT_ACCOUNT ? -1 : b === DEFAULT_ACCOUNT ? 1 : a.localeCompare(b)));
+    .filter(Boolean);
+}
+
+// 기본 계정 이름. config.json의 default, 없으면 옮기지 못한 token.json(default). 둘 다 없으면 undefined.
+async function defaultName() {
+  const name = (await readConfig()).default;
+  if (name) return name;
+  return (await readJson(LEGACY_TOKEN)) ? DEFAULT_ACCOUNT : undefined;
+}
+
+// 지금 쓸 계정 이름. -a로 준 이름, 주지 않았으면 기본 계정이다.
+export async function resolveAccount() {
+  if (account) return account;
+  await migrateLegacyToken();
+  const name = await defaultName();
+  if (name) return name;
+  const names = (await tokenNames()).sort();
+  throw new Error(names.length
+    ? `기본 계정이 없습니다. \`gcal accounts --set-default <이름>\` 으로 정하거나 -a <이름> 을 주세요. 있는 계정: ${names.join(', ')}`
+    : '로그인한 계정이 없습니다. `gcal auth` 를 먼저 실행하세요.');
+}
+
+// 예전 token.json을 email의 @ 앞부분 이름으로 옮기고 기본 계정으로 둔다. 여러 번 불러도 같다.
+// email이 적혀 있지 않으면 API로 한 번 묻는다. 알아내지 못하거나 그 이름을 다른 계정이 쓰면 그대로 둔다.
+async function migrateLegacyToken() {
+  const tok = await readJson(LEGACY_TOKEN);
+  if (!tok) return;
+  let { email } = tok;
+  if (!email) {
+    try {
+      email = await fetchEmail(await accessTokenOf(DEFAULT_ACCOUNT));
+    } catch {
+      return;
+    }
+  }
+  const name = nameFromEmail(email);
+  if (!name) return;
+  const target = tokenPath(name);
+  const there = await readJson(target);
+  if (there && !sameEmail(there.email, email)) return;
+  try {
+    if (there) {
+      // 같은 계정의 토큰이 그 이름으로 이미 있다. 그것을 쓴다.
+      await rm(LEGACY_TOKEN, { force: true });
+    } else {
+      if (!tok.email) {
+        const latest = await readJson(LEGACY_TOKEN);
+        if (!latest) return;
+        await writeSecret(LEGACY_TOKEN, { ...latest, email });
+      }
+      await rename(LEGACY_TOKEN, target);
+    }
+  } catch (e) {
+    // 함께 돈 다른 명령이 먼저 옮겼다.
+    if (e.code !== 'ENOENT') throw e;
+  }
+  const config = await readConfig();
+  if (!config.default) await writeConfig({ ...config, default: name });
+}
+
+// 로그인한 계정 목록: [{ name, email, default, scopes, missing }]. 기본 계정이 맨 앞이다.
+// 받은 권한을 모르는 예전 토큰은 scopes, missing 이 없다.
+export async function listAccounts() {
+  await migrateLegacyToken();
+  const def = await defaultName();
+  const names = (await tokenNames()).sort((a, b) => (a === def ? -1 : b === def ? 1 : a.localeCompare(b)));
   return Promise.all(names.map(async (name) => {
     const tok = await readJson(tokenPath(name));
-    return { name, email: tok?.email, scopes: tok?.scopes, missing: missingScopes(tok?.scopes) };
+    return { name, email: tok?.email, default: name === def, scopes: tok?.scopes, missing: missingScopes(tok?.scopes) };
   }));
 }
 
-// 유효한 access token을 돌려준다. 만료가 1분 안쪽이거나 force면 refresh token으로 새로 받는다.
+// 기본 계정을 바꾼다. default를 주면 옮기지 못한 token.json을 기본으로 되돌린다.
+export async function setDefaultAccount(name) {
+  checkName(name);
+  await migrateLegacyToken();
+  const names = (await tokenNames()).sort();
+  if (!names.includes(name)) throw new Error(`${name} 계정이 없습니다. 있는 계정: ${names.join(', ') || '없음'}`);
+  const { default: _, ...rest } = await readConfig();
+  await writeConfig(name === DEFAULT_ACCOUNT ? rest : { ...rest, default: name });
+}
+
+// 지금 쓸 계정의 access token. 만료가 1분 안쪽이거나 force면 refresh token으로 새로 받는다.
 export async function getAccessToken({ force = false } = {}) {
-  const tok = await readJson(tokenPath());
+  return accessTokenOf(await resolveAccount(), { force });
+}
+
+async function accessTokenOf(name, { force = false } = {}) {
+  const tok = await readJson(tokenPath(name));
   if (!tok?.refresh_token) {
-    throw new Error(`${account} 계정의 로그인 정보가 없습니다. \`${authHint()}\` 를 먼저 실행하세요.`);
+    throw new Error(`${name} 계정의 로그인 정보가 없습니다. \`${authHint(name)}\` 를 먼저 실행하세요.`);
   }
   if (!force && tok.expires_at - Date.now() > 60_000) return tok.access_token;
   const client = await loadClient();
@@ -245,7 +406,7 @@ export async function getAccessToken({ force = false } = {}) {
     refresh_token: tok.refresh_token,
     grant_type: 'refresh_token',
   }).catch((e) => {
-    throw new Error(`${e.message}\n로그인이 만료되었을 수 있습니다. \`${authHint()}\` 를 다시 실행하세요.`);
+    throw new Error(`${e.message}\n로그인이 만료되었을 수 있습니다. \`${authHint(name)}\` 를 다시 실행하세요.`);
   });
-  return (await saveToken(fresh, tok)).access_token;
+  return (await saveToken(name, fresh, tok)).access_token;
 }

@@ -11,7 +11,7 @@ process.env.XDG_CONFIG_HOME = home;
 await mkdir(join(home, 'gdrive'), { recursive: true });
 await writeFile(
   join(home, 'gdrive', 'token.json'),
-  JSON.stringify({ access_token: 'fake', refresh_token: 'fake-r', expires_at: Date.now() + 3_600_000 }),
+  JSON.stringify({ email: 'me@example.com', access_token: 'fake', refresh_token: 'fake-r', expires_at: Date.now() + 3_600_000 }),
 );
 const c = await import('../src/commands.js');
 const work = join(home, 'work');
