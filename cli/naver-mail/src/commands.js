@@ -12,6 +12,21 @@ const HEADER_FIELDS = 'FROM TO CC SUBJECT DATE MESSAGE-ID';
 const HEADER_ITEMS = `UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (${HEADER_FIELDS})]`;
 const FULL_ITEMS = 'UID FLAGS INTERNALDATE BODY.PEEK[]';
 
+// -m all 은 gmail 의 -l all 처럼 스팸, 휴지통을 뺀 모든 메일함이다.
+export const isAllMailbox = (name) => String(name ?? '').toLowerCase() === 'all';
+const SKIP_FLAG = /^\\(noselect|nonexistent|junk|trash)$/i;
+// LIST 가 \Junk, \Trash 를 알려 주지 않는 서버를 위해 이름으로도 뺀다.
+const SKIP_NAMES = new Set([
+  'junk', 'spam', 'bulk mail', 'trash', 'deleted messages', 'deleted items', '스팸메일함', '휴지통',
+]);
+
+/** LIST 결과 → -m all 로 읽을 메일함 이름. 열 수 없는 메일함과 스팸, 휴지통을 뺀다. */
+export function allMailboxes(boxes) {
+  return boxes
+    .filter((b) => !b.flags.some((f) => SKIP_FLAG.test(f)) && !SKIP_NAMES.has(b.name.toLowerCase()))
+    .map((b) => b.name);
+}
+
 // 테스트가 출력을 받아 볼 수 있게 한 곳으로 모은다.
 export const io = { write: (s) => process.stdout.write(s) };
 const out = (s = '') => io.write(s + '\n');
@@ -112,10 +127,11 @@ export function sizeText(n) {
 }
 
 // 한 줄 요약: "14:30 홍길동: 회의 자료 안읽음 #123". 토큰을 아끼려고 군더더기를 뺐다.
-export function mailLine(m, { showId = false } = {}) {
+export function mailLine(m, { showId = false, showBox = false } = {}) {
   const who = m.from?.[0] ? m.from[0].name || m.from[0].address : '(보낸 사람 없음)';
   let s = `${m.date ? hm(m.date) : '--:--'} ${who}: ${m.subject || '(제목 없음)'}`;
   if (m.unread) s += ' 안읽음';
+  if (showBox) s += ` [${m.mailbox}]`;
   if (showId) s += ` #${m.uid}`;
   return s;
 }
@@ -268,31 +284,75 @@ export async function cmdList(pos, opts) {
   const limit = parseLimit(opts.limit);
   const since = opts.since ? parseSince(opts.since) : undefined;
   const mailbox = opts.mailbox || DEFAULT_MAILBOX();
+  const all = isAllMailbox(mailbox);
+  const items = opts.body ? FULL_ITEMS : HEADER_ITEMS;
   const mails = await session(async (c) => {
+    if (all) return listAllMailboxes(c, { query: opts.query, since, limit, items, full: opts.body });
     const { uidValidity } = await c.examine(mailbox);
-    let uids = await c.search(opts.query, { since });
-    if (since) {
-      // SINCE 는 날짜 단위라 서버가 받은 시각(INTERNALDATE)으로 다시 거른다.
-      const dated = await c.fetch(uids, 'UID INTERNALDATE');
-      const keep = new Set(dated
-        .filter((it) => imap.parseInternalDate(it.INTERNALDATE) >= since)
-        .map((it) => Number(it.UID)));
-      uids = uids.filter((u) => keep.has(u));
-    }
-    uids = uids.slice(-limit);
-    const items = await c.fetch(uids, opts.body ? FULL_ITEMS : HEADER_ITEMS);
-    return items.map((it) => toMail(it, mailbox, { full: opts.body, uidValidity })).sort((a, b) => b.uid - a.uid);
+    const uids = (await recentUids(c, { query: opts.query, since, limit })).map((x) => x.uid);
+    const fetched = await c.fetch(uids, items);
+    return fetched.map((it) => toMail(it, mailbox, { full: opts.body, uidValidity })).sort((a, b) => b.uid - a.uid);
   });
   if (opts.raw) return json(mails.map(rawMessage), opts);
   if (opts.json) return json(mails, opts, opts.body ? slimMessage : slimMail);
-  for (const line of listLines(mails, { showId: opts.ids, body: opts.body })) out(line);
+  for (const line of listLines(mails, { showId: opts.ids, showBox: all, body: opts.body })) out(line);
+}
+
+/**
+ * 열어 둔 메일함에서 최근 메일 uid 를 오름차순으로 limit 개까지 고른다.
+ * dated 면 받은 시각(received)도 함께 준다.
+ */
+async function recentUids(c, { query, since, limit, dated = false }) {
+  let uids = await c.search(query, { since });
+  const received = new Map();
+  const readDates = async (list) => {
+    for (const it of await c.fetch(list, 'UID INTERNALDATE')) {
+      received.set(Number(it.UID), imap.parseInternalDate(it.INTERNALDATE));
+    }
+  };
+  if (since) {
+    // SINCE 는 날짜 단위라 서버가 받은 시각(INTERNALDATE)으로 다시 거른다.
+    await readDates(uids);
+    uids = uids.filter((u) => received.get(u) >= since);
+  }
+  uids = uids.slice(-limit);
+  if (dated && !since) await readDates(uids);
+  return uids.map((uid) => ({ uid, received: received.get(uid) }));
+}
+
+const newestFirst = (a, b) => (b.received?.getTime() ?? 0) - (a.received?.getTime() ?? 0);
+
+// -m all: 메일함마다 최근 메일을 limit 통까지 고르고, 모두 합쳐 받은 시각 최신순으로 limit 통.
+async function listAllMailboxes(c, { query, since, limit, items, full }) {
+  const boxes = allMailboxes(await c.listMailboxes());
+  const found = [];
+  for (const box of boxes) {
+    await c.examine(box);
+    for (const x of await recentUids(c, { query, since, limit, dated: true })) found.push({ ...x, box });
+  }
+  const picked = found.sort(newestFirst).slice(0, limit);
+  const mails = [];
+  for (const box of boxes) {
+    const uids = picked.filter((x) => x.box === box).map((x) => x.uid);
+    if (!uids.length) continue;
+    const { uidValidity } = await c.examine(box);
+    for (const it of await c.fetch(uids, items)) mails.push(toMail(it, box, { full, uidValidity }));
+  }
+  return mails.sort(newestFirst);
 }
 
 export async function cmdShow([input], opts) {
   const want = parseMailId(input);
   if (!want) throw new Error('사용법: naver-mail show <uid> [-m <메일함>] (uid는 list --ids 로, <UIDVALIDITY>-<UID> 모양 id는 list --json 으로 확인)');
   const mailbox = opts.mailbox || DEFAULT_MAILBOX();
+  if (isAllMailbox(mailbox) && !want.uidValidity) {
+    throw new Error(
+      `-m all 에서는 uid 만으로 메일함을 알 수 없습니다: ${input}. ` +
+      'list --json 의 id(<UIDVALIDITY>-<UID>)를 주거나, list 줄의 [메일함]을 -m 으로 주세요.',
+    );
+  }
   const [mail] = await session(async (c) => {
+    if (isAllMailbox(mailbox)) return findInAllMailboxes(c, want);
     const { uidValidity } = await c.examine(mailbox);
     if (want.uidValidity && uidValidity && want.uidValidity !== uidValidity) {
       throw new Error(
@@ -307,4 +367,16 @@ export async function cmdShow([input], opts) {
   if (opts.raw) return json(rawMessage(mail), opts);
   if (opts.json) return json(mail, opts, slimMessage);
   for (const line of messageLines(mail)) out(line);
+}
+
+// show <id> -m all: UIDVALIDITY 가 id 와 같은 메일함에서 찾는다.
+async function findInAllMailboxes(c, want) {
+  for (const box of allMailboxes(await c.listMailboxes())) {
+    const { uidValidity } = await c.examine(box);
+    if (uidValidity !== want.uidValidity) continue;
+    const items = await c.fetch([want.uid], FULL_ITEMS);
+    const hit = items.find((it) => Number(it.UID) === want.uid);
+    if (hit) return [toMail(hit, box, { full: true, uidValidity })];
+  }
+  return [];
 }
