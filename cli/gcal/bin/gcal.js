@@ -7,9 +7,10 @@ import { VERSION, checkForUpdate } from '../src/update.js';
 const HELP = `gcal: Google Calendar를 터미널에서 읽고 쓰기
 
 사용법:
-  gcal auth [--credentials <client_secret.json>]   로그인 (처음 한 번)
+  gcal auth [--credentials <client_secret.json>] [--name <이름>]
+                                                   로그인. 계정 이름은 email의 @ 앞부분 (처음 로그인한 계정이 기본 계정)
   gcal auth --logout                               저장한 토큰 지우기
-  gcal accounts                                    로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+  gcal accounts [--set-default <이름>]               로그인한 계정 목록 (* 표시가 기본 계정), 기본 계정 바꾸기
   gcal calendars                                   캘린더 목록
   gcal list [today|tomorrow|week|<날짜>]           일정 보기 (기본: 오늘)
       [--days N] [--from <언제>] [--to <언제>] [-q <검색어>] [--all] [--ids]
@@ -21,7 +22,7 @@ const HELP = `gcal: Google Calendar를 터미널에서 읽고 쓰기
   gcal delete <id> [--yes]
 
 공통 옵션:
-  -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GCAL_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
+  -a, --account <이름>  쓸 계정 (기본: 기본 계정, 환경변수 GCAL_ACCOUNT). default 는 기본 계정
   --cal <id|이름>   대상 캘린더 (기본: primary, 환경변수 GCAL_CALENDAR). list에서는 여러 번 줄 수 있음
   --json            API 응답을 JSON 한 줄로 출력
   --raw             --json과 같은 내용을 들여쓰기 해서 출력
@@ -34,10 +35,12 @@ list는 id를 숨깁니다. 고치거나 지울 일정은 --ids (또는 -q 와 �
 <길이> 예: 30m  1h  1h30m  2d
 
 여러 계정:
-  gcal auth -a work        work 계정 추가 (로그인). 이름은 마음대로
-  gcal accounts            계정 목록
-  gcal -a work list        work 계정으로 실행 (-a 는 명령 앞뒤 어디든)
-  export GCAL_ACCOUNT=work 기본 계정 바꾸기
+  gcal auth                       계정 추가 (로그인). 이름은 email의 @ 앞부분 (me@gmail.com 이면 me)
+  gcal auth --name work           이름을 직접 정해 추가 (그 이름을 다른 계정이 이미 쓸 때)
+  gcal accounts                   계정 목록 (* 표시가 기본 계정)
+  gcal accounts --set-default me  기본 계정 바꾸기
+  gcal -a me list                 me 계정으로 실행 (-a 는 명령 앞뒤 어디든)
+  export GCAL_ACCOUNT=me          이 셸에서 -a 없이 쓸 계정
   동의 화면이 "테스트" 상태면 추가할 계정을 먼저 Google Cloud Console의
   Google 인증 플랫폼 > 대상 > 테스트 사용자에 등록하세요. 안 하면 access_denied 가 뜹니다.
 
@@ -63,8 +66,8 @@ const EVENT_FIELDS = {
 };
 
 const COMMANDS = {
-  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' } }],
-  accounts: [c.cmdAccounts, {}],
+  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' }, name: { type: 'string' } }],
+  accounts: [c.cmdAccounts, { 'set-default': { type: 'string' } }],
   calendars: [c.cmdCalendars, {}],
   list: [c.cmdList, {
     from: { type: 'string' }, to: { type: 'string' }, days: { type: 'string' },

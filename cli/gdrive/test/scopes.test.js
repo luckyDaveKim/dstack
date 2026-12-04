@@ -64,11 +64,11 @@ test('로그인 토큰 응답의 scope 를 토큰 파일에 적는다', async (t
   useAccount('login', t);
   await auth.acceptLoginToken({
     access_token: 'fake-access', refresh_token: 'fake-refresh', expires_in: 3599,
-    scope: ['openid', ...READ, EMAIL].join(' '), id_token: fakeIdToken('me@example.com'),
+    scope: ['openid', ...READ, EMAIL].join(' '), id_token: fakeIdToken('login@example.com'),
   });
   const tok = await readToken('token.login.json');
   assert.deepEqual(tok.scopes, ['openid', ...READ, EMAIL]);
-  assert.equal(tok.email, 'me@example.com');
+  assert.equal(tok.email, 'login@example.com');
 });
 
 test('로그인 때 꼭 필요한 권한이 빠지면 저장하지 않고 안내로 실패한다, 예전 토큰은 그대로 둔다', async (t) => {
@@ -118,18 +118,20 @@ test('refresh 응답에 scope 가 오면 채우고, 안 오면 있던 값을 둔
 });
 
 test('accounts: 받은 권한과 부족한 권한을 보이고, 모르는 토큰은 비워 둔다', async () => {
+  // 앞 시험의 로그인이 기본 계정을 정했다. 예전 token.json만 있던 때처럼 지운다.
+  await rm(join(dir, 'config.json'), { force: true });
   await writeToken('token.json', fresh({ email: 'a@example.com' }));
   await writeToken('token.ok.json', fresh({ email: 'b@example.com', scopes: [...READ, 'openid'] }));
   await writeToken('token.lack.json', fresh({ email: 'c@example.com', scopes: ['openid', EMAIL, ...REST] }));
   const text = await capture(() => c.cmdAccounts([], { json: true }));
   assert.equal(text.slice(0, -1).includes('\n'), false, '한 줄이어야 함');
   const by = Object.fromEntries(JSON.parse(text).map((r) => [r.name, r]));
-  assert.deepEqual(by.default, { name: 'default', email: 'a@example.com' });
-  assert.deepEqual(by.ok, { name: 'ok', email: 'b@example.com', scopes: [...READ, 'openid'], missing: [] });
-  assert.deepEqual(by.lack, { name: 'lack', email: 'c@example.com', scopes: ['openid', EMAIL, ...REST], missing: [FIRST] });
+  assert.deepEqual(by.a, { name: 'a', email: 'a@example.com', default: true });
+  assert.deepEqual(by.ok, { name: 'ok', email: 'b@example.com', default: false, scopes: [...READ, 'openid'], missing: [] });
+  assert.deepEqual(by.lack, { name: 'lack', email: 'c@example.com', default: false, scopes: ['openid', EMAIL, ...REST], missing: [FIRST] });
 
   const human = await capture(() => c.cmdAccounts([], {}));
-  assert.match(human, /^\*default a@example\.com\n/);
+  assert.match(human, /^\*a a@example\.com\n/);
   assert.ok(human.includes(`\nlack c@example.com 권한 부족: ${READ_SCOPES[FIRST]}\n`), human);
   assert.match(human, /\nok b@example\.com\n/);
 });

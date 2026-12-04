@@ -7,9 +7,10 @@ import { VERSION, checkForUpdate } from '../src/update.js';
 const HELP = `gmail: Gmail 메일을 터미널에서 읽고 쓰기
 
 사용법:
-  gmail auth [--credentials <client_secret.json>]  로그인 (처음 한 번)
+  gmail auth [--credentials <client_secret.json>] [--name <이름>]
+                                                   로그인. 계정 이름은 email의 @ 앞부분 (처음 로그인한 계정이 기본 계정)
   gmail auth --logout                              저장한 토큰 지우기
-  gmail accounts                                   로그인한 계정 목록 (* 표시가 지금 쓰는 계정)
+  gmail accounts [--set-default <이름>]              로그인한 계정 목록 (* 표시가 기본 계정), 기본 계정 바꾸기
   gmail list [<검색어>] [-n <개수>] [--ids]         메일 목록, 최신순 (기본 ${c.DEFAULT_MAX}통)
       [-l <라벨>] [--since <시각>] [--body]
   gmail show <id>                                  메일 한 통 본문
@@ -26,7 +27,7 @@ const HELP = `gmail: Gmail 메일을 터미널에서 읽고 쓰기
   gmail trash <id>                                 휴지통으로 옮기기
 
 공통 옵션:
-  -a, --account <이름>  쓸 계정 (기본: default, 환경변수 GMAIL_ACCOUNT). 새 이름으로 auth하면 계정이 추가됨
+  -a, --account <이름>  쓸 계정 (기본: 기본 계정, 환경변수 GMAIL_ACCOUNT). default 는 기본 계정
   --json                JSON 한 줄로 출력 (필요한 필드만)
   --raw                 API 응답을 JSON 그대로 출력 (크다. 꼭 필요할 때만)
 
@@ -56,9 +57,12 @@ list 옵션:
   메일마다 id(바뀌지 않음), date(받은 시각), from, to, subject, text(본문)를 줍니다.
 
 여러 계정:
-  gmail auth -a work        work 계정 추가 (로그인). 이름은 마음대로
-  gmail -a work list        work 계정으로 실행 (-a 는 명령 앞뒤 어디든)
-  export GMAIL_ACCOUNT=work 기본 계정 바꾸기
+  gmail auth                       계정 추가 (로그인). 이름은 email의 @ 앞부분 (me@gmail.com 이면 me)
+  gmail auth --name work           이름을 직접 정해 추가 (그 이름을 다른 계정이 이미 쓸 때)
+  gmail accounts                   계정 목록 (* 표시가 기본 계정)
+  gmail accounts --set-default me  기본 계정 바꾸기
+  gmail -a me list                 me 계정으로 실행 (-a 는 명령 앞뒤 어디든)
+  export GMAIL_ACCOUNT=me          이 셸에서 -a 없이 쓸 계정
   동의 화면이 "테스트" 상태면 추가할 계정을 먼저 Google Cloud Console의
   Google 인증 플랫폼 > 대상 > 테스트 사용자에 등록하세요. 안 하면 access_denied 가 뜹니다.
 
@@ -82,8 +86,8 @@ const COMPOSE = {
 };
 
 const COMMANDS = {
-  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' } }],
-  accounts: [c.cmdAccounts, {}],
+  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' }, name: { type: 'string' } }],
+  accounts: [c.cmdAccounts, { 'set-default': { type: 'string' } }],
   list: [c.cmdList, {
     query: { type: 'string', short: 'q' },
     max: { type: 'string', short: 'n' },

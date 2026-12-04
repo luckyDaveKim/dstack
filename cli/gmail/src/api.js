@@ -32,7 +32,7 @@ async function request(method, path, { query = {}, body, write = false } = {}) {
   if (!res.ok) {
     const msg = data?.error?.message || res.statusText;
     let message = `Gmail API ${res.status}: ${msg}`;
-    if (isInsufficientScope(res.status, data)) message = write ? writeScopeMessage() : await insufficientScopeMessage();
+    if (isInsufficientScope(res.status, data)) message = write ? await writeScopeMessage() : await insufficientScopeMessage();
     const err = new Error(message);
     err.status = res.status;
     throw err;

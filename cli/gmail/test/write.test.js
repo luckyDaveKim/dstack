@@ -14,7 +14,7 @@ await mkdir(dir, { recursive: true });
 const MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 const READONLY = 'https://www.googleapis.com/auth/gmail.readonly';
 const token = (extra) => JSON.stringify({ refresh_token: 'fake-r', access_token: 'fake-a', expires_at: Date.now() + 3_600_000, ...extra });
-await writeFile(join(dir, 'token.json'), token({ scopes: [MODIFY, 'openid'] }));
+await writeFile(join(dir, 'token.json'), token({ scopes: [MODIFY, 'openid'], email: 'me@example.com' }));
 await writeFile(join(dir, 'token.ro.json'), token({ scopes: [READONLY, 'openid'] }));
 await writeFile(join(dir, 'token.old.json'), token());
 const auth = await import('../src/auth.js');
