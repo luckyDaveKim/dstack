@@ -1,6 +1,6 @@
 {
   "name": "@dstack-cli/gtask",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Google Tasks를 터미널에서 읽고 쓰는 CLI",
   "keywords": [
     "google-tasks",
