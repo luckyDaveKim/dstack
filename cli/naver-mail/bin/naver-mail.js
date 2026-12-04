@@ -44,7 +44,7 @@ attachment:
 
 uid는 메일함마다 따로 매겨집니다. 다른 메일함의 메일은 show, attachment 에도 같은 -m 을 주세요.
 -m all 이면 list 는 줄마다 [메일함]을 붙이고, show, attachment 는 uid 대신 id 를 받습니다.
---json 의 id(<UIDVALIDITY>-<UID>)는 서버가 uid를 다시 매겨도 헷갈리지 않습니다. show 는 uid와 id를 둘 다 받습니다.
+--json 의 id(<UIDVALIDITY>-<UID>)는 서버가 uid를 다시 매겨도 헷갈리지 않습니다. show, attachment 는 uid와 id를 둘 다 받습니다.
 
 다른 프로그램이 메일을 모을 때:
   naver-mail list --since <시각> --body --json -n 500
