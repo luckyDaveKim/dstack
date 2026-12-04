@@ -40,8 +40,11 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 | `--since <시각>` | 이 시각 이후에 받은 메일만. `2026-12-01`, `2026-12-01T09:00`(시간대가 없으면 로컬), `2026-12-01T00:00:00Z`, Unix 밀리초, `30m`, `12h`, `7d` |
 | `--body` | 본문까지 함께 |
 | `-l, --label <라벨>` | gmail만. 이 라벨의 메일만. 안 주거나 `all`이면 라벨로 거르지 않습니다 (스팸, 휴지통을 뺀 전부) |
+| `-m, --mailbox <메일함>` | naver-mail만. 이 메일함의 메일만. 안 주면 `INBOX`. `all`이면 gmail의 `-l all`처럼 스팸, 휴지통을 뺀 모든 메일함이고, 메일마다 `box`에 메일이 있는 메일함을 줍니다 |
 
 gmail `-l`을 주지 않을 때 `INBOX`로 거르지 않는 것은 0.1.0의 `gmail list`(스팸, 휴지통을 뺀 전부)가 바뀌지 않게 하려는 것입니다. 받은편지함만 원하면 `-l INBOX`를 줍니다.
+
+`-l`에 줄 수 있는 라벨은 `gmail labels`로 봅니다. `gmail labels --json`은 라벨마다 `id`, `name`, `type`(`system` 또는 `user`)을 줍니다.
 
 ### 다른 프로그램이 메일을 모을 때
 
@@ -71,7 +74,7 @@ Google 권한 화면에서는 권한마다 체크박스가 나옵니다. 아래 
 
 - `<이름> auth`는 이 권한을 받지 못하면 토큰을 저장하지 않고, 켤 체크박스를 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰은 그대로 둡니다.
 - 받은 권한은 토큰 파일에 `scopes`로 적습니다. `<이름> accounts --json`은 계정마다 `scopes`(받은 권한)와 `missing`(빠진 꼭 필요한 권한, 다 받았으면 `[]`)을 주고, 글자 출력은 권한이 빠진 계정 줄 끝에 `권한 부족: …`을 붙입니다. 위 버전 전에 로그인한 토큰은 받은 권한을 몰라 두 칸이 없고, 토큰을 갱신할 때 Google이 알려 주면 채웁니다.
-- gmail 0.4.0 전에 로그인한 계정은 `gmail.readonly`만 받아 읽기만 됩니다. `accounts`에 `권한 부족`이 붙고, 쓰기 명령은 `gmail auth --logout --account <계정>` 뒤 다시 로그인하라고 알립니다.
+- gmail 0.4.0 전에 로그인한 계정은 `gmail.readonly`만 받아 읽기(`list`, `show`, `labels`)만 됩니다. `accounts`에 `권한 부족`이 붙고, 쓰기 명령은 `gmail auth --logout --account <계정>` 뒤 다시 로그인하라고 알립니다.
 - API가 권한 부족(403 insufficient authentication scopes)을 주면 원문 대신 `<이름> auth --logout --account <계정>` 뒤 다시 로그인해 체크박스를 켜라고 알립니다.
 
 ## 설치

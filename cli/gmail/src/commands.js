@@ -152,6 +152,23 @@ export async function cmdAccounts(_pos, opts) {
   }
 }
 
+// 라벨 목록. 시스템 라벨(INBOX, SENT 등)을 먼저, 내가 만든 라벨을 뒤에 둔다. 각각 이름순.
+export const slimLabel = (l) => ({ id: l.id, name: l.name, type: l.type === 'user' ? 'user' : 'system' });
+
+export function sortLabels(labels) {
+  const rank = (l) => (slimLabel(l).type === 'system' ? 0 : 1);
+  return [...labels].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+export async function cmdLabels(pos, opts) {
+  if (pos.length) throw new Error('사용법: gmail labels [--json]');
+  const labels = sortLabels(await api.listLabels());
+  if (opts.json) return json(labels, opts, slimLabel);
+  const names = (type) => labels.filter((l) => slimLabel(l).type === type).map((l) => l.name).join(', ');
+  out(`시스템: ${names('system') || '없음'}`);
+  out(`내 라벨: ${names('user') || '없음'}`);
+}
+
 export async function cmdList(pos, opts) {
   const max = parseMax(opts.max);
   const since = opts.since ? parseSince(opts.since) : undefined;
