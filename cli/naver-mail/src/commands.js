@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import * as imap from './imap.js';
 import {
@@ -68,11 +70,14 @@ export function parseMailId(input) {
   return null;
 }
 
-/** FETCH 결과 하나 → 메일 요약. full 이면 원문(BODY[])에서 본문과 첨부도 꺼낸다. */
-export function toMail(items, mailbox, { full = false, uidValidity } = {}) {
+/**
+ * FETCH 결과 하나 → 메일 요약. full 이면 원문(BODY[])에서 본문과 첨부도 꺼낸다.
+ * keepData 면 첨부마다 바이트(data)도 남긴다.
+ */
+export function toMail(items, mailbox, { full = false, uidValidity, keepData = false } = {}) {
   const flags = (items.FLAGS ?? []).map(String);
   const raw = literalOf(items, full ? 'BODY[]' : 'BODY[HEADER');
-  const parsed = full ? parseMessage(raw) : { headers: parseHeaders(splitMessage(raw).head) };
+  const parsed = full ? parseMessage(raw, { keepData }) : { headers: parseHeaders(splitMessage(raw).head) };
   const s = summarize(parsed.headers);
   const internal = imap.parseInternalDate(items.INTERNALDATE);
   const mail = {
@@ -341,8 +346,16 @@ async function listAllMailboxes(c, { query, since, limit, items, full }) {
 }
 
 export async function cmdShow([input], opts) {
+  const mail = await fetchMail('show', input, opts);
+  if (opts.raw) return json(rawMessage(mail), opts);
+  if (opts.json) return json(mail, opts, slimMessage);
+  for (const line of messageLines(mail)) out(line);
+}
+
+/** show, attachment 가 쓰는 메일 한 통 찾기. uid 나 id 를 받고, -m all 이면 id 로 메일함을 찾는다. */
+async function fetchMail(command, input, opts, { keepData = false } = {}) {
   const want = parseMailId(input);
-  if (!want) throw new Error('사용법: naver-mail show <uid> [-m <메일함>] (uid는 list --ids 로, <UIDVALIDITY>-<UID> 모양 id는 list --json 으로 확인)');
+  if (!want) throw new Error(`사용법: naver-mail ${command} <uid> [-m <메일함>] (uid는 list --ids 로, <UIDVALIDITY>-<UID> 모양 id는 list --json 으로 확인)`);
   const mailbox = opts.mailbox || DEFAULT_MAILBOX();
   if (isAllMailbox(mailbox) && !want.uidValidity) {
     throw new Error(
@@ -351,7 +364,7 @@ export async function cmdShow([input], opts) {
     );
   }
   const [mail] = await session(async (c) => {
-    if (isAllMailbox(mailbox)) return findInAllMailboxes(c, want);
+    if (isAllMailbox(mailbox)) return findInAllMailboxes(c, want, keepData);
     const { uidValidity } = await c.examine(mailbox);
     if (want.uidValidity && uidValidity && want.uidValidity !== uidValidity) {
       throw new Error(
@@ -360,22 +373,83 @@ export async function cmdShow([input], opts) {
       );
     }
     const items = await c.fetch([want.uid], FULL_ITEMS);
-    return items.filter((it) => Number(it.UID) === want.uid).map((it) => toMail(it, mailbox, { full: true, uidValidity }));
+    return items
+      .filter((it) => Number(it.UID) === want.uid)
+      .map((it) => toMail(it, mailbox, { full: true, uidValidity, keepData }));
   });
   if (!mail) throw new Error(`메일을 찾지 못했습니다: ${input} (메일함 ${mailbox}). uid는 메일함마다 다르니 -m 을 확인하세요.`);
-  if (opts.raw) return json(rawMessage(mail), opts);
-  if (opts.json) return json(mail, opts, slimMessage);
-  for (const line of messageLines(mail)) out(line);
+  return mail;
 }
 
 // show <id> -m all: UIDVALIDITY 가 id 와 같은 메일함에서 찾는다.
-async function findInAllMailboxes(c, want) {
+async function findInAllMailboxes(c, want, keepData) {
   for (const box of allMailboxes(await c.listMailboxes())) {
     const { uidValidity } = await c.examine(box);
     if (uidValidity !== want.uidValidity) continue;
     const items = await c.fetch([want.uid], FULL_ITEMS);
     const hit = items.find((it) => Number(it.UID) === want.uid);
-    if (hit) return [toMail(hit, box, { full: true, uidValidity })];
+    if (hit) return [toMail(hit, box, { full: true, uidValidity, keepData })];
   }
   return [];
+}
+
+// ---------- 첨부 ----------
+
+const MAX_NAME_BYTES = 255;
+
+/**
+ * 보낸 사람이 정한 첨부 이름 → 폴더 안에만 놓이는 파일 이름.
+ * 경로(/, \) 앞부분, 제어 문자, 앞의 점(숨김 파일, ..)을 버린다. 남는 게 없으면 "attachment".
+ */
+export function safeFileName(name) {
+  let s = String(name ?? '').split(/[/\\]/).pop();
+  s = s.replace(/[\x00-\x1f\x7f]/g, '').replace(/^[.\s]+/, '').trim();
+  if (!s) return 'attachment';
+  // 파일 시스템 이름 길이(바이트)를 넘으면 확장자는 두고 앞을 줄인다.
+  if (Buffer.byteLength(s) > MAX_NAME_BYTES) {
+    const dot = s.lastIndexOf('.');
+    const ext = dot > 0 && s.length - dot <= 16 ? s.slice(dot) : '';
+    let stem = s.slice(0, s.length - ext.length);
+    while (Buffer.byteLength(stem + ext) > MAX_NAME_BYTES) stem = [...stem].slice(0, -1).join('');
+    s = stem + ext;
+  }
+  return s;
+}
+
+const attachmentInfo = ({ name, size, type }) => ({ name, size, type });
+
+/**
+ * 첨부 목록을 찍거나, --name 의 첨부 하나를 -o 폴더에 저장한다.
+ * 저장만 한다: 이미 있는 파일은 덮어쓰지 않고, 파일을 열거나 실행하지 않는다.
+ */
+export async function cmdAttachment([input], opts) {
+  const mail = await fetchMail('attachment', input, opts, { keepData: opts.name !== undefined });
+  const list = mail.attachments ?? [];
+  if (opts.name === undefined) {
+    if (opts.json) return json(list.map(attachmentInfo), opts);
+    if (!list.length) return out('첨부 없음');
+    for (const a of list) out(`${a.name} (${sizeText(a.size)}) ${a.type}`);
+    return;
+  }
+  const hit = list.find((a) => a.name === opts.name);
+  if (!hit) {
+    throw new Error(
+      `첨부를 찾지 못했습니다: ${opts.name}. ` +
+      (list.length ? `이 메일의 첨부: ${list.map((a) => a.name).join(', ')}` : '이 메일에는 첨부가 없습니다.'),
+    );
+  }
+  const dir = resolve(opts.out ?? '.');
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, safeFileName(hit.name));
+  // 이름을 고친 뒤에도 폴더 밖이면 쓰지 않는다.
+  if (dirname(path) !== dir) throw new Error(`-o 폴더 밖에는 저장하지 않습니다: ${path}`);
+  try {
+    // wx: 이미 있으면(링크 포함) 실패한다. 실행 권한은 주지 않는다.
+    await writeFile(path, hit.data, { flag: 'wx', mode: 0o644 });
+  } catch (e) {
+    if (e.code === 'EEXIST') throw new Error(`같은 이름의 파일이 이미 있어 저장하지 않았습니다: ${path}`);
+    throw e;
+  }
+  if (opts.json) return json({ ...attachmentInfo(hit), path }, opts);
+  out(path);
 }

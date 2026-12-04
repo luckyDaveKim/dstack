@@ -49,9 +49,13 @@ naver-mail show <uid>                 # 메일 한 통 본문
 naver-mail show <uid> -m "Sent Messages"
 naver-mail show 1700000000-1234       # --json 의 id 로도 연다
 naver-mail show 1700000000-1234 -m all
+
+naver-mail attachment <uid>           # 첨부 목록 (이름, 크기, MIME 타입). 내려받지 않음
+naver-mail attachment <uid> --name 견적서.pdf            # 그 첨부를 현재 폴더에 저장
+naver-mail attachment <uid> --name 견적서.pdf -o ~/Downloads
 ```
 
-uid는 메일함마다 따로 매겨집니다. 받은메일함이 아닌 메일은 `show`에도 `list`와 같은 `-m`을 줍니다.
+uid는 메일함마다 따로 매겨집니다. 받은메일함이 아닌 메일은 `show`, `attachment`에도 `list`와 같은 `-m`을 줍니다.
 
 ### 모든 메일함 (`-m all`)
 
@@ -60,7 +64,7 @@ uid는 메일함마다 따로 매겨집니다. 받은메일함이 아닌 메일�
 - 읽는 메일함은 `naver-mail mailboxes`에 나오는 메일함에서 스팸, 휴지통을 뺀 것입니다. 서버가 `\Junk`, `\Trash` 표시를 붙인 메일함과, 이름이 `Junk`, `Spam`, `Bulk Mail`, `Trash`, `Deleted Messages`, `Deleted Items`, `스팸메일함`, `휴지통`(대소문자 무시)인 메일함을 뺍니다.
 - `list`는 모든 메일함의 메일을 합쳐 서버가 받은 시각(`INTERNALDATE`) 최신순으로 `-n`통까지 줍니다. 글자 출력은 줄마다 `[메일함]`을 붙입니다 (`--ids`면 그 뒤에 `#uid`).
 - `--json`의 `mailbox`, `box`는 `all`이 아니라 메일이 있는 메일함 이름입니다.
-- `show`는 uid만으로는 메일함을 알 수 없어 `id`(`<UIDVALIDITY>-<UID>`)를 받습니다. UIDVALIDITY가 같은 메일함에서 찾습니다. uid로 열려면 `list`에 나온 메일함을 `-m`으로 줍니다.
+- `show`, `attachment`는 uid만으로는 메일함을 알 수 없어 `id`(`<UIDVALIDITY>-<UID>`)를 받습니다. UIDVALIDITY가 같은 메일함에서 찾습니다. uid로 열려면 `list`에 나온 메일함을 `-m`으로 줍니다.
 - 메일함마다 IMAP으로 한 번씩 열어서 메일함이 많으면 느립니다.
 - 이름이 `all`인 메일함은 `-m all`로 열 수 없습니다.
 
@@ -86,6 +90,27 @@ uid는 메일함마다 따로 매겨집니다. 받은메일함이 아닌 메일�
 
 IMAP `SEARCH SINCE`는 날짜 단위라 하루 넉넉히 찾은 뒤, 서버가 받은 시각(`INTERNALDATE`)으로 다시 거릅니다. `-n`보다 많이 받지는 않으니 많이 모을 때는 `-n`을 크게 주세요.
 
+### 첨부 내려받기 (`attachment`)
+
+`naver-mail attachment <uid|id>`는 그 메일의 첨부 목록을 줄마다 `이름 (크기) MIME 타입`으로 찍습니다. 파일은 만들지 않습니다.
+
+```
+예약확인서.pdf (120KB) application/pdf
+```
+
+`--name <파일명>`을 주면 그 첨부 하나를 `-o <폴더>`(안 주면 현재 폴더)에 저장하고 저장한 절대 경로를 찍습니다. 파일명은 목록에 나온 그대로 줍니다.
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `--name <파일명>` | 저장할 첨부 |
+| `-o, --out <폴더>` | 저장할 폴더. 없으면 만듭니다 |
+
+- 첨부 이름은 보낸 사람이 정한 값이라 그대로 쓰지 않습니다. `/`, `\` 앞의 경로, 제어 문자, 앞의 점(`.`)을 버립니다. 예: `../../a.sh`는 `a.sh`, `/etc/.bashrc`는 `bashrc`. 남는 글자가 없으면 `attachment`입니다. 그래서 `-o` 폴더 밖에는 쓰지 않습니다.
+- 같은 이름의 파일(링크 포함)이 있으면 덮어쓰지 않고 오류로 멈춥니다. 다른 `-o`를 주거나 있던 파일을 옮긴 뒤 다시 실행합니다.
+- 저장만 합니다. 파일을 열거나 실행하지 않고, 실행 권한도 주지 않습니다.
+- 메일은 `show`처럼 `BODY.PEEK[]`로 읽어서 읽음 표시가 바뀌지 않습니다.
+- `--json`: 목록은 `[{ name, size, type }]`, 저장은 `{ name, size, type, path }`. `size`는 바이트입니다.
+
 ### 메일 id
 
 `uid`는 메일함마다 따로 매기고, 서버가 메일함의 UIDVALIDITY를 바꾸면 처음부터 다시 매깁니다. 그래서 `--json`에는 `id`(`<UIDVALIDITY>-<UID>`, 예: `1700000000-1234`)와 `box`(메일함 이름)를 함께 줍니다. 메일함과 `id`를 같이 저장해 두면 같은 메일을 다른 메일로 헷갈리지 않습니다.
@@ -107,7 +132,7 @@ IMAP `SEARCH SINCE`는 날짜 단위라 하루 넉넉히 찾은 뒤, 서버가 �
 - 보낸 사람은 이름이 있으면 이름, 없으면 주소를 찍습니다.
 - `안읽음`은 아직 읽지 않은 메일입니다. 이 CLI로 읽어도 읽음으로 바뀌지 않습니다.
 
-`show`는 첫 줄에 날짜와 요약, 그 아래 보낸 사람, 받는 사람, 참조, 첨부, 빈 줄, 본문을 찍습니다. 본문은 `text/plain` 부분이 있으면 그것, 없으면 HTML을 글자로 바꿔 찍습니다. 첨부 파일은 이름과 크기만 보여 줍니다.
+`show`는 첫 줄에 날짜와 요약, 그 아래 보낸 사람, 받는 사람, 참조, 첨부, 빈 줄, 본문을 찍습니다. 본문은 `text/plain` 부분이 있으면 그것, 없으면 HTML을 글자로 바꿔 찍습니다. 첨부 파일은 이름과 크기만 보여 줍니다. 내려받으려면 `attachment`를 씁니다.
 
 ```
 2026-12-01 14:30 홍길동: 회의 자료 안읽음 #1234
@@ -124,6 +149,7 @@ IMAP `SEARCH SINCE`는 날짜 단위라 하루 넉넉히 찾은 뒤, 서버가 �
 - `list`: `id`, `uid`, `date`(RFC3339), `from`(`이름 <주소>`), `subject`, `unread`, `mailbox`, `box`
 - `list --body`, `show`: 위 필드에 `to`, `cc`, `text`(본문), `attachments`(`name`, `size`)
 - `mailboxes`: `name`
+- `attachment`: [첨부 내려받기](#첨부-내려받기-attachment)
 - `unread`는 안 읽은 메일에만 `true`로 붙습니다.
 - `id`, `box`는 0.2.0에서 더한 칸입니다. `box`는 `mailbox`와 같은 값입니다.
 - `date`는 메일의 `Date` 머리글(보낸 쪽이 적은 시각)이고, 없으면 서버가 받은 시각입니다. `--since`는 서버가 받은 시각으로 거릅니다.

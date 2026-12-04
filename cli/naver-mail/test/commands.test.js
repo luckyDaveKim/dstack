@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeServer, MAILBOXES, MESSAGES } from './fake-server.js';
@@ -300,3 +300,150 @@ test('show -m all: id 의 UIDVALIDITY 로 메일함을 찾고, uid 만 주면 �
   await assert.rejects(run(c.cmdShow, ['1700000002-9'], { mailbox: 'all' }), /메일을 찾지 못했습니다: 1700000002-9/);
   await assert.rejects(run(c.cmdShow, ['1700000099-99'], { mailbox: 'all' }), /메일을 찾지 못했습니다/);
 }));
+
+// ---------- attachment ----------
+
+const PDF = Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\nfake pdf\n%%EOF\n', 'latin1');
+const part = (headers, body) => `${headers.join('\r\n')}\r\n\r\n${body}\r\n`;
+const ATTACH_RAW =
+  'From: hotel@example.com\r\n' +
+  'To: me@naver.com\r\n' +
+  'Subject: hotel\r\n' +
+  'Date: Fri, 4 Dec 2026 10:00:00 +0900\r\n' +
+  'Content-Type: multipart/mixed; boundary="b1"\r\n' +
+  '\r\n' +
+  '--b1\r\n' +
+  part(['Content-Type: text/plain; charset=utf-8'], 'see attached') +
+  '--b1\r\n' +
+  part([
+    'Content-Type: application/pdf; name="=?UTF-8?B?7JiI7JW97ZmV7J247IScLnBkZg==?="',
+    "Content-Disposition: attachment; filename*=UTF-8''%EC%98%88%EC%95%BD%ED%99%95%EC%9D%B8%EC%84%9C.pdf",
+    'Content-Transfer-Encoding: base64',
+  ], PDF.toString('base64')) +
+  '--b1\r\n' +
+  part(['Content-Type: application/x-sh', 'Content-Disposition: attachment; filename="../../evil.sh"'], 'echo hi') +
+  '--b1\r\n' +
+  part(['Content-Type: text/plain', 'Content-Disposition: attachment; filename="/etc/.bashrc"'], 'alias x=y') +
+  '--b1--\r\n';
+const ATTACH_OPTIONS = {
+  messages: {
+    ...MESSAGES,
+    INBOX: [...MESSAGES.INBOX, { uid: 8, flags: [], internal: '04-Dec-2026 10:00:00 +0900', raw: ATTACH_RAW }],
+  },
+};
+
+async function withAttach(fn) {
+  serverOptions = ATTACH_OPTIONS;
+  const dir = await mkdtemp(join(tmpdir(), 'naver-mail-out-'));
+  try {
+    await fn(dir);
+  } finally {
+    serverOptions = {};
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const noWrites = () =>
+  !sent().some((s) => /^(SELECT|STORE|UID STORE|EXPUNGE|COPY|MOVE|APPEND)/.test(s) || /FETCH.*\bBODY\[/.test(s));
+
+test('attachment: --name 없이 부르면 목록만 찍고 저장하지 않는다', () => withAttach(async (dir) => {
+  const cwd = process.cwd();
+  process.chdir(dir);
+  try {
+    assert.deepEqual(await run(c.cmdAttachment, ['8'], {}), [
+      `예약확인서.pdf (${PDF.length}B) application/pdf`,
+      '../../evil.sh (7B) application/x-sh',
+      '/etc/.bashrc (9B) text/plain',
+    ]);
+    assert.deepEqual(JSON.parse((await run(c.cmdAttachment, ['1700000000-8'], { json: true }))[0]), [
+      { name: '예약확인서.pdf', size: PDF.length, type: 'application/pdf' },
+      { name: '../../evil.sh', size: 7, type: 'application/x-sh' },
+      { name: '/etc/.bashrc', size: 9, type: 'text/plain' },
+    ]);
+    assert.deepEqual(await readdir(dir), []);
+  } finally {
+    process.chdir(cwd);
+  }
+  assert.ok(sent().includes('UID FETCH 8 (UID FLAGS INTERNALDATE BODY.PEEK[])'), sent().join('\n'));
+  assert.ok(noWrites(), sent().join('\n'));
+  assert.deepEqual(await run(c.cmdAttachment, ['3'], {}), ['첨부 없음']);
+  assert.deepEqual(JSON.parse((await run(c.cmdAttachment, ['3'], { json: true }))[0]), []);
+}));
+
+test('attachment --name -o: 그 파일 하나를 저장하고 절대 경로를 찍는다', () => withAttach(async (dir) => {
+  const out = join(dir, 'new', 'sub');
+  const [path] = await run(c.cmdAttachment, ['8'], { name: '예약확인서.pdf', out });
+  assert.equal(path, join(out, '예약확인서.pdf'));
+  assert.deepEqual(await readFile(path), PDF);
+  assert.equal((await stat(path)).mode & 0o111, 0);
+  assert.deepEqual(await readdir(out), ['예약확인서.pdf']);
+  assert.ok(noWrites(), sent().join('\n'));
+}));
+
+test('attachment --name: -o 가 없으면 현재 폴더, 상대 경로 -o 는 절대 경로로', () => withAttach(async (dir) => {
+  const cwd = process.cwd();
+  process.chdir(dir);
+  try {
+    const here = process.cwd();
+    assert.deepEqual(await run(c.cmdAttachment, ['8'], { name: '예약확인서.pdf' }), [join(here, '예약확인서.pdf')]);
+    const [line] = await run(c.cmdAttachment, ['8'], { name: '예약확인서.pdf', out: 'x', json: true });
+    assert.deepEqual(JSON.parse(line), {
+      name: '예약확인서.pdf', size: PDF.length, type: 'application/pdf', path: join(here, 'x', '예약확인서.pdf'),
+    });
+  } finally {
+    process.chdir(cwd);
+  }
+}));
+
+test('attachment --name: 경로 조각과 앞의 점을 버리고 -o 폴더 안에만 쓴다', () => withAttach(async (dir) => {
+  const out = join(dir, 'a', 'b');
+  assert.deepEqual(await run(c.cmdAttachment, ['8'], { name: '../../evil.sh', out }), [join(out, 'evil.sh')]);
+  assert.deepEqual(await run(c.cmdAttachment, ['8'], { name: '/etc/.bashrc', out }), [join(out, 'bashrc')]);
+  assert.deepEqual((await readdir(out)).sort(), ['bashrc', 'evil.sh']);
+  assert.deepEqual(await readdir(join(dir, 'a')), ['b']);
+  assert.deepEqual(await readdir(dir), ['a']);
+  assert.equal((await stat(join(out, 'evil.sh'))).mode & 0o111, 0);
+}));
+
+test('attachment --name: 같은 이름의 파일이나 링크가 있으면 덮어쓰지 않는다', () => withAttach(async (dir) => {
+  await writeFile(join(dir, '예약확인서.pdf'), 'mine');
+  await assert.rejects(
+    run(c.cmdAttachment, ['8'], { name: '예약확인서.pdf', out: dir }),
+    /같은 이름의 파일이 이미 있어 저장하지 않았습니다/,
+  );
+  assert.equal(await readFile(join(dir, '예약확인서.pdf'), 'utf8'), 'mine');
+  const target = join(dir, 'target');
+  await writeFile(target, 'keep');
+  await symlink(target, join(dir, 'evil.sh'));
+  await assert.rejects(run(c.cmdAttachment, ['8'], { name: '../../evil.sh', out: dir }), /이미 있어/);
+  assert.equal(await readFile(target, 'utf8'), 'keep');
+}));
+
+test('attachment: 없는 첨부, 없는 메일, 잘못된 uid, -m all', () => withAttach(async (dir) => {
+  await assert.rejects(
+    run(c.cmdAttachment, ['8'], { name: 'nope.pdf', out: dir }),
+    /첨부를 찾지 못했습니다: nope\.pdf\. 이 메일의 첨부: 예약확인서\.pdf, \.\.\/\.\.\/evil\.sh/,
+  );
+  await assert.rejects(run(c.cmdAttachment, ['3'], { name: 'x', out: dir }), /이 메일에는 첨부가 없습니다/);
+  await assert.rejects(run(c.cmdAttachment, ['99'], {}), /메일을 찾지 못했습니다: 99/);
+  await assert.rejects(run(c.cmdAttachment, ['abc'], {}), /사용법: naver-mail attachment/);
+  await assert.rejects(run(c.cmdAttachment, ['8'], { mailbox: 'all' }), /-m all 에서는 uid 만으로/);
+  assert.deepEqual(await readdir(dir), []);
+  const [line] = await run(c.cmdAttachment, ['1700000000-8'], { mailbox: 'all', json: true });
+  assert.equal(JSON.parse(line).length, 3);
+}));
+
+test('safeFileName', () => {
+  assert.equal(c.safeFileName('a.pdf'), 'a.pdf');
+  assert.equal(c.safeFileName('../../x.pdf'), 'x.pdf');
+  assert.equal(c.safeFileName('..\\..\\x.pdf'), 'x.pdf');
+  assert.equal(c.safeFileName('/abs/path/y'), 'y');
+  assert.equal(c.safeFileName('C:\\Windows\\z.exe'), 'z.exe');
+  assert.equal(c.safeFileName('..'), 'attachment');
+  assert.equal(c.safeFileName('dir/'), 'attachment');
+  assert.equal(c.safeFileName('.hidden'), 'hidden');
+  assert.equal(c.safeFileName('a\nb\x00c.txt'), 'abc.txt');
+  assert.equal(c.safeFileName(undefined), 'attachment');
+  const long = c.safeFileName(`${'가'.repeat(200)}.pdf`);
+  assert.ok(Buffer.byteLength(long) <= 255 && long.endsWith('.pdf'), long);
+});

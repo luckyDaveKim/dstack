@@ -16,6 +16,8 @@ const HELP = `naver-mail: 네이버 메일을 터미널에서 읽기 (IMAP, 읽�
   naver-mail list [-q <검색어>] [-n <개수>] [--ids] [--since <시각>] [--body]
                                           최근 메일 (기본: 받은메일함 20통, 새 메일부터)
   naver-mail show <uid|id>                메일 한 통 본문
+  naver-mail attachment <uid|id> [--name <파일명> [-o <폴더>]]
+                                          첨부 목록 (이름, 크기, MIME 타입). --name 이면 그 첨부를 저장
 
 공통 옵션:
   -a, --account <이름>   쓸 계정 (기본: 기본 계정, 환경변수 NAVER_MAIL_ACCOUNT). default 는 기본 계정
@@ -33,8 +35,15 @@ list:
                          (시간대가 없으면 로컬 시각)
   --body                 본문까지 함께. --json 이면 to, cc, text, attachments 칸이 더해짐
 
-uid는 메일함마다 따로 매겨집니다. 다른 메일함의 메일은 show 에도 같은 -m 을 주세요.
--m all 이면 list 는 줄마다 [메일함]을 붙이고, show 는 uid 대신 id 를 받습니다.
+attachment:
+  --name <파일명>        이 첨부 하나를 저장하고 저장한 절대 경로를 찍음. 파일명은 목록에 나온 그대로
+  -o, --out <폴더>       저장할 폴더 (기본: 현재 폴더. 없으면 만듦)
+                         파일 이름의 경로(../, /)와 앞의 점은 버리고 이 폴더 안에만 씁니다.
+                         같은 이름의 파일이 있으면 덮어쓰지 않고 멈춥니다. 저장만 하고 열지 않습니다.
+                         --json 이면 목록은 [{name, size, type}], 저장은 {name, size, type, path}
+
+uid는 메일함마다 따로 매겨집니다. 다른 메일함의 메일은 show, attachment 에도 같은 -m 을 주세요.
+-m all 이면 list 는 줄마다 [메일함]을 붙이고, show, attachment 는 uid 대신 id 를 받습니다.
 --json 의 id(<UIDVALIDITY>-<UID>)는 서버가 uid를 다시 매겨도 헷갈리지 않습니다. show 는 uid와 id를 둘 다 받습니다.
 
 다른 프로그램이 메일을 모을 때:
@@ -79,6 +88,7 @@ const COMMANDS = {
     body: { type: 'boolean' },
   }],
   show: [c.cmdShow, {}],
+  attachment: [c.cmdAttachment, { name: { type: 'string' }, out: { type: 'string', short: 'o' } }],
 };
 const ALIASES = { ls: 'list', login: 'auth', read: 'show', folders: 'mailboxes' };
 

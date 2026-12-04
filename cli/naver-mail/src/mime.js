@@ -200,8 +200,9 @@ function splitMultipart(body, boundary) {
 /**
  * 메일 원문 → { headers, text, html, attachments: [{ name, type, size }] }
  * text 는 text/plain 본문, 없으면 비어 있다. html 은 text/html 본문.
+ * keepData 면 첨부마다 푼 바이트(data)도 남긴다.
  */
-export function parseMessage(buf) {
+export function parseMessage(buf, { keepData = false } = {}) {
   const result = { headers: [], text: '', html: '', attachments: [] };
   const walk = (raw, isTop, parentType) => {
     const { head, body } = splitMessage(raw);
@@ -227,6 +228,7 @@ export function parseMessage(buf) {
         name: name || (type.value === 'message/rfc822' ? '(첨부 메일).eml' : '(이름 없음)'),
         type: type.value,
         size: data.length,
+        ...(keepData ? { data } : {}),
       });
     }
   };
