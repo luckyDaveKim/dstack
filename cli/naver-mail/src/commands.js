@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import * as imap from './imap.js';
 import {
-  currentAccount, DEFAULT_ACCOUNT, getCredentials, listAccounts, removeCredentials, saveCredentials,
+  getCredentials, listAccounts, loginName, removeCredentials, saveCredentials, setDefaultAccount,
 } from './auth.js';
 import { bodyText, formatAddress, parseHeaders, parseMessage, splitMessage, summarize } from './mime.js';
 import { parseSince } from './since.js';
@@ -214,10 +214,8 @@ async function askHidden(question) {
 // ---------- 명령 ----------
 
 export async function cmdAuth(_pos, opts) {
-  const name = currentAccount();
   if (opts.logout) {
-    await removeCredentials();
-    out(`${name} 계정에서 로그아웃했습니다.`);
+    out(`${await removeCredentials()} 계정에서 로그아웃했습니다.`);
     return;
   }
   if (!process.stdin.isTTY) {
@@ -225,6 +223,7 @@ export async function cmdAuth(_pos, opts) {
   }
   const user = opts.user || (await ask('네이버 아이디: '));
   if (!user) throw new Error('아이디를 넣어 주세요.');
+  const name = await loginName(user, opts.name);
   const password = await askHidden('비밀번호 (2단계 인증이면 애플리케이션 비밀번호): ');
   if (!password) throw new Error('비밀번호를 넣어 주세요.');
   const client = await imap.open();
@@ -233,25 +232,25 @@ export async function cmdAuth(_pos, opts) {
   } finally {
     await client.logout();
   }
-  await saveCredentials({ user, password });
-  out(`${name} 계정으로 로그인했습니다 (${user}).`);
-  if (name === DEFAULT_ACCOUNT && process.env.NAVER_MAIL_USER) {
-    console.error('naver-mail: 환경변수 NAVER_MAIL_USER, NAVER_MAIL_PASSWORD 가 있으면 저장한 정보보다 먼저 씁니다.');
+  const me = await saveCredentials(name, { user, password });
+  out(`${name} 계정으로 로그인했습니다 (${user}). ` +
+    (me.isDefault ? '기본 계정입니다.' : `기본 계정으로 쓰려면 \`naver-mail accounts --set-default ${name}\` 를 실행하세요.`));
+  if (process.env.NAVER_MAIL_USER) {
+    console.error('naver-mail: 환경변수 NAVER_MAIL_USER, NAVER_MAIL_PASSWORD 가 있으면 -a 없이 쓸 때 그 계정을 먼저 씁니다.');
   }
 }
 
 export async function cmdAccounts(_pos, opts) {
-  const accounts = await listAccounts();
-  const envUser = process.env.NAVER_MAIL_USER;
-  if (envUser && process.env.NAVER_MAIL_PASSWORD) {
-    const def = accounts.find((a) => a.name === DEFAULT_ACCOUNT);
-    if (def) Object.assign(def, { user: envUser, env: true });
-    else accounts.unshift({ name: DEFAULT_ACCOUNT, user: envUser, env: true });
+  const def = opts['set-default'];
+  if (def) {
+    await setDefaultAccount(def);
+    return out(`기본 계정을 ${def} 로 바꿨습니다.`);
   }
+  const accounts = await listAccounts();
   if (opts.json) return json(accounts, opts);
   if (!accounts.length) return out('저장한 계정 없음. `naver-mail auth` 로 아이디와 비밀번호를 저장하세요.');
   for (const a of accounts) {
-    const mark = a.name === currentAccount() ? '*' : '';
+    const mark = a.default ? '*' : '';
     out(`${mark}${a.name}${a.user ? ` ${a.user}` : ''}${a.env ? ' (환경변수)' : ''}`);
   }
 }
