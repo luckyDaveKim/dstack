@@ -13,6 +13,7 @@ const HELP = `gmail: Gmail 메일을 터미널에서 읽고 쓰기
   gmail list [<검색어>] [-n <개수>] [--ids]         메일 목록, 최신순 (기본 ${c.DEFAULT_MAX}통)
       [-l <라벨>] [--since <시각>] [--body]
   gmail show <id>                                  메일 한 통 본문
+  gmail labels                                     라벨 목록 (시스템 라벨과 내가 만든 라벨)
 
 쓰기 (본문은 표준 입력으로만 받습니다):
   gmail send --to <주소> [--cc <주소>] --subject <제목> --yes < 본문
@@ -40,6 +41,9 @@ list 옵션:
                         예: 2026-12-01  2026-12-01T09:00  2026-12-01T00:00:00Z  1764547200000  30m  12h  7d
                         (시간대가 없으면 로컬 시각)
   --body                본문까지 함께. --json 이면 to, cc, text 칸이 더해짐
+
+labels 출력: 글자는 "시스템: ..." 과 "내 라벨: ..." 두 줄 (이름만, list -l 에 그대로 씀).
+  --json 이면 라벨마다 id, name, type(system 또는 user). 읽기 권한(gmail.readonly)만으로 됩니다.
 
 쓰기 옵션:
   --to <주소>, --cc <주소>  받는 사람, 참조. 여러 번 주거나 쉼표로 나눔. 예: --to '홍길동 <hong@example.com>'
@@ -93,6 +97,7 @@ const COMMANDS = {
     body: { type: 'boolean' },
   }],
   show: [c.cmdShow, {}],
+  labels: [c.cmdLabels, {}],
   send: [c.cmdSend, { ...COMPOSE, ...WRITE }],
   draft: [c.cmdDraft, { ...COMPOSE, ...WRITE }],
   label: [c.cmdLabel, WRITE],
