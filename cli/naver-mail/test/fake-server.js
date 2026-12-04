@@ -56,9 +56,20 @@ function headerFields(raw) {
   return raw.slice(0, raw.indexOf('\r\n\r\n') + 4);
 }
 
+// LIST 에 답할 메일함 (플래그, 인코딩한 이름)
+export const MAILBOXES = [
+  ['\\HasNoChildren', 'INBOX'],
+  ['\\HasNoChildren \\Sent', 'Sent Messages'],
+  ['\\Noselect', '[Gmail]'],
+  ['\\HasNoChildren', '&xcW7NA-'], // 업무
+];
+
 export class FakeServer extends Duplex {
-  constructor({ user = 'me', password = 'pw', messages = MESSAGES, uidValidity = UIDVALIDITY } = {}) {
+  constructor({
+    user = 'me', password = 'pw', messages = MESSAGES, uidValidity = UIDVALIDITY, mailboxes = MAILBOXES,
+  } = {}) {
     super();
+    this.mailboxes = mailboxes;
     this.uidValidity = uidValidity;
     this.user = user;
     this.password = password;
@@ -114,14 +125,11 @@ export class FakeServer extends Duplex {
       if (u === this.user && p === this.password) say(`${tag} OK LOGIN completed\n`);
       else say(`${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\n`);
     } else if (verb.startsWith('LIST')) {
-      say('* LIST (\\HasNoChildren) "/" "INBOX"\n');
-      say('* LIST (\\HasNoChildren \\Sent) "/" "Sent Messages"\n');
-      say('* LIST (\\Noselect) "/" "[Gmail]"\n');
-      say('* LIST (\\HasNoChildren) "/" "&xcW7NA-"\n'); // 업무
+      for (const [flags, name] of this.mailboxes) say(`* LIST (${flags}) "/" "${name}"\n`);
       say(`${tag} OK LIST completed\n`);
     } else if (verb.startsWith('EXAMINE')) {
       const name = rest.match(/^EXAMINE "(.*)"$/)?.[1];
-      const box = name === '&xcW7NA-' ? [] : this.messages[name];
+      const box = this.messages[name] ?? (name === '&xcW7NA-' ? [] : undefined);
       if (!box) return say(`${tag} NO Mailbox doesn't exist\n`);
       this.selected = box;
       say(`* ${box.length} EXISTS\n* OK [UIDVALIDITY ${this.uidValidity[name]}] ok\n${tag} OK [READ-ONLY] EXAMINE completed\n`);

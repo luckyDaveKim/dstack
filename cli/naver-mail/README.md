@@ -40,6 +40,7 @@ naver-mail list                       # 받은메일함 최근 20통, 새 메일
 naver-mail list -n 50                 # 50통
 naver-mail list -q 회의               # 제목이나 보낸 사람에 "회의"가 들어 있는 메일
 naver-mail list -m "Sent Messages"    # 다른 메일함
+naver-mail list -m all                # 스팸, 휴지통을 뺀 모든 메일함
 naver-mail list -q 회의 --ids         # show 에 넘길 uid 찾기
 naver-mail list --since 7d            # 최근 7일 동안 받은 메일
 naver-mail list --since 2026-12-01 --body   # 12월 1일 0시 이후, 본문까지
@@ -47,9 +48,21 @@ naver-mail list --since 2026-12-01 --body   # 12월 1일 0시 이후, 본문까�
 naver-mail show <uid>                 # 메일 한 통 본문
 naver-mail show <uid> -m "Sent Messages"
 naver-mail show 1700000000-1234       # --json 의 id 로도 연다
+naver-mail show 1700000000-1234 -m all
 ```
 
 uid는 메일함마다 따로 매겨집니다. 받은메일함이 아닌 메일은 `show`에도 `list`와 같은 `-m`을 줍니다.
+
+### 모든 메일함 (`-m all`)
+
+`-m all`(대소문자 무시, `NAVER_MAIL_MAILBOX=all`도 같음)은 gmail의 `-l all`처럼 스팸, 휴지통을 뺀 모든 메일함을 읽습니다.
+
+- 읽는 메일함은 `naver-mail mailboxes`에 나오는 메일함에서 스팸, 휴지통을 뺀 것입니다. 서버가 `\Junk`, `\Trash` 표시를 붙인 메일함과, 이름이 `Junk`, `Spam`, `Bulk Mail`, `Trash`, `Deleted Messages`, `Deleted Items`, `스팸메일함`, `휴지통`(대소문자 무시)인 메일함을 뺍니다.
+- `list`는 모든 메일함의 메일을 합쳐 서버가 받은 시각(`INTERNALDATE`) 최신순으로 `-n`통까지 줍니다. 글자 출력은 줄마다 `[메일함]`을 붙입니다 (`--ids`면 그 뒤에 `#uid`).
+- `--json`의 `mailbox`, `box`는 `all`이 아니라 메일이 있는 메일함 이름입니다.
+- `show`는 uid만으로는 메일함을 알 수 없어 `id`(`<UIDVALIDITY>-<UID>`)를 받습니다. UIDVALIDITY가 같은 메일함에서 찾습니다. uid로 열려면 `list`에 나온 메일함을 `-m`으로 줍니다.
+- 메일함마다 IMAP으로 한 번씩 열어서 메일함이 많으면 느립니다.
+- 이름이 `all`인 메일함은 `-m all`로 열 수 없습니다.
 
 ### list 옵션
 
@@ -121,13 +134,13 @@ IMAP `SEARCH SINCE`는 날짜 단위라 하루 넉넉히 찾은 뒤, 서버가 �
 naver-mail list --since <시각> --body --json -n 500
 ```
 
-메일마다 바뀌지 않는 `id`, 메일함 `box`, `date`, 보낸 사람 `from`, 받는 사람 `to`, 제목 `subject`, 본문 `text`를 JSON 배열 한 줄로 줍니다. 마지막으로 모은 시각을 `--since`에 넣으면 그 뒤에 받은 메일만 옵니다. 다른 메일함은 `-m`을 줍니다. `naver-mail show <id> --json`도 같은 칸을 줍니다.
+메일마다 바뀌지 않는 `id`, 메일함 `box`, `date`, 보낸 사람 `from`, 받는 사람 `to`, 제목 `subject`, 본문 `text`를 JSON 배열 한 줄로 줍니다. 마지막으로 모은 시각을 `--since`에 넣으면 그 뒤에 받은 메일만 옵니다. 다른 메일함은 `-m`을, 스팸, 휴지통을 뺀 모든 메일함은 `-m all`을 줍니다. `naver-mail show <id> --json`도 같은 칸을 줍니다.
 
 `--raw`를 붙이면 해석한 내용을 전부 찍습니다 (모든 헤더, HTML 본문, 플래그 등). 다른 필드가 꼭 필요할 때만 쓰세요.
 
 ### 기본 메일함
 
-`-m`(`--mailbox`)을 안 주면 `INBOX`(받은메일함)를 씁니다. 바꾸려면 환경변수를 둡니다. 이름은 `naver-mail mailboxes`에 나온 그대로 씁니다.
+`-m`(`--mailbox`)을 안 주면 `INBOX`(받은메일함)를 씁니다. 바꾸려면 환경변수를 둡니다. 이름은 `naver-mail mailboxes`에 나온 그대로 쓰거나 `all`을 씁니다.
 
 ```sh
 export NAVER_MAIL_MAILBOX="Sent Messages"
