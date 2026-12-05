@@ -18,6 +18,7 @@ const HELP = `gtask: Google Tasks를 터미널에서 읽고 쓰기
   gtask show <id>                                  할 일 하나 자세히
   gtask add <제목> [--due <날짜>] [--notes ..] [--parent <id>]
   gtask update <id> [--title ..] [--due <날짜|none>] [--notes ..]
+                                                   준 칸만 고치기. --due none 은 마감, --notes "" 는 메모 지우기
   gtask done <id> [<id> ...]                       끝냄
   gtask undone <id> [<id> ...]                     끝낸 것 되돌리기
   gtask delete <id> [--yes]
