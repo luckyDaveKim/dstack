@@ -78,8 +78,10 @@ gtask add "자료 모으기" --parent <id>    # 하위 할 일
 gtask add 우유 --list 장보기
 
 gtask show <id>
+gtask update <id> --title "보고서 고치기" --notes "4분기 실적"
 gtask update <id> --due 내일
 gtask update <id> --due none            # 마감 지우기
+gtask update <id> --notes ""            # 메모 지우기
 gtask done <id> [<id> ...]              # 끝냄
 gtask undone <id>                       # 되돌리기
 gtask delete <id>                       # 확인 후 지움. --yes 로 건너뜀
@@ -102,7 +104,9 @@ gtask clear                             # 끝낸 일을 목록에서 숨김 (지
 - 필터(`today`, `week` 등)를 주면 마감일 순, 안 주면 Google Tasks의 "내 순서"대로 찍습니다.
 - `--all`이나 `--list`를 여러 번 주면 목록마다 `[목록 이름]` 줄을 먼저 찍습니다.
 
-`add`, `update`는 `만듦: [ ] 보고서 쓰기 ~12-04 #<id>` 한 줄을 찍습니다.
+`update`는 준 칸(`--title`, `--notes`, `--due`)만 바꾸고 나머지는 그대로 둡니다. 끝낸 할 일도 고칠 수 있습니다. `-`로 시작하는 제목이나 메모는 `--title=-1차`처럼 `=`로 붙여 씁니다.
+
+`add`는 `만듦: [ ] 보고서 쓰기 ~12-04 #<id>`, `update`는 `고침: [ ] 보고서 고치기 ~12-04 #<id>` 한 줄을 찍습니다. `--json`을 붙이면 만들거나 고친 할 일을 찍습니다.
 
 `--json`을 붙이면 API 응답을 JSON 한 줄로 찍습니다. 칸은 0.1.0과 같습니다. `list`는 할 일마다 목록 이름 `_list`를 더합니다. 스크립트나 `jq`와 엮을 때만 쓰세요.
 
