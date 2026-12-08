@@ -90,7 +90,7 @@ export class Http {
   }
 
   /** fetch 를 그대로 돌려준다. 쿠키를 붙이고 받은 쿠키를 넣는다. 리다이렉트는 따라가지 않는다(download 빼고). */
-  async fetch(url, { method = 'GET', headers = {}, json, query, download = false } = {}) {
+  async fetch(url, { method = 'GET', headers = {}, json, body, query, download = false } = {}) {
     const u = new URL(url);
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== null) u.searchParams.set(k, String(v));
     const cookie = cookieHeader(this.cookies, u);
@@ -102,7 +102,7 @@ export class Http {
       res = await fetch(u, {
         method,
         headers: all,
-        body: json === undefined ? undefined : typeof json === 'string' ? json : JSON.stringify(json),
+        body: json === undefined ? body : JSON.stringify(json),
         redirect: download ? 'follow' : 'manual',
         signal: AbortSignal.timeout(download ? DOWNLOAD_TIMEOUT : API_TIMEOUT),
       });
