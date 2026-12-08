@@ -76,9 +76,9 @@ async function writeManifest(dir, manifest) {
   await rename(tmp, path);
 }
 
-// 지운 파일의 빈 부모 폴더를 root 까지 지운다. 비어 있지 않으면 rmdir 이 실패하고 거기서 멈춘다.
-async function pruneEmpty(root, rel) {
-  for (let d = dirname(rel); d !== '.' && d !== '/'; d = dirname(d)) {
+// 지운 파일의 빈 부모 폴더를 root 까지 지운다. 원격에 있는 폴더(keep)나 비어 있지 않은 폴더에서 멈춘다.
+async function pruneEmpty(root, rel, keep) {
+  for (let d = dirname(rel); d !== '.' && d !== '/' && !keep.has(d); d = dirname(d)) {
     try {
       await rmdir(join(root, d));
     } catch {
@@ -131,6 +131,7 @@ export async function runSync(drive, remoteNode, remotePath, localDir, { dryRun 
     throw stop;
   }
 
+  const remoteDirs = new Set(dirs);
   for (const rel of plan.remove) {
     try {
       await rm(join(dir, rel), { force: true });
@@ -139,7 +140,7 @@ export async function runSync(drive, remoteNode, remotePath, localDir, { dryRun 
       continue;
     }
     delete manifest.files[rel];
-    await pruneEmpty(dir, rel);
+    await pruneEmpty(dir, rel, remoteDirs);
   }
   if (fetch.length || plan.remove.length) await writeManifest(dir, manifest);
   return result;
