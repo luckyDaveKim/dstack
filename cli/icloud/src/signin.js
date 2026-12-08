@@ -38,11 +38,6 @@ class Apple {
     this.http = new Http(saved.cookies ?? [], baseHeaders);
   }
 
-  session() {
-    const out = Object.fromEntries(PERSISTED.map((k) => [k, this.state[k]]).filter(([, v]) => v !== undefined));
-    return { ...out, cookies: this.http.cookies };
-  }
-
   capture(headers) {
     for (const [header, key] of Object.entries(HEADER_DATA)) {
       const v = headers.get(header);
@@ -80,19 +75,26 @@ class Apple {
     return r;
   }
 
-  // accountLogin, validate 응답 → dsid, webservices. 쓸 수 없는 계정이면 여기서 멈춘다.
+  // accountLogin, validate 응답 → dsid, webservices. 신뢰한 세션이면 true.
+  // 2단계 인증 전 응답은 webservices 가 줄어 있을 수 있어 (pyicloud base.py:861 주석) 여기서는 있으면 받기만 한다.
   applyLogin(body) {
     if (body?.domainToUse) throw new Error(`Apple 이 ${body.domainToUse} 를 쓰라고 합니다. 중국 본토 계정은 지원하지 않습니다.`);
     if (body?.termsUpdateNeeded) throw new Error('iCloud 이용 약관이 바뀌었습니다. 브라우저로 icloud.com 에 로그인해 동의한 뒤 다시 실행하세요.');
     const drivews = body?.webservices?.drivews?.url;
     const docws = body?.webservices?.docws?.url;
     if (typeof drivews === 'string' && typeof docws === 'string') this.state.webservices = { drivews, docws };
+    const dsid = body?.dsInfo?.dsid;
+    if (dsid !== undefined) this.state.dsid = String(dsid);
+    return body?.hsaTrustedBrowser === true;
+  }
+
+  // 신뢰한 세션을 돌려주기 전에 부른다.
+  session() {
     if (!this.state.webservices) {
       throw new Error('이 계정에서 iCloud Drive 를 쓸 수 없습니다 (webservices 에 drivews, docws 가 없음). 기기에서 iCloud Drive 를 켰는지 보세요.');
     }
-    const dsid = body?.dsInfo?.dsid;
-    if (dsid !== undefined) this.state.dsid = String(dsid);
-    return body.hsaTrustedBrowser === true;
+    const out = Object.fromEntries(PERSISTED.map((k) => [k, this.state[k]]).filter(([, v]) => v !== undefined));
+    return { ...out, cookies: this.http.cookies };
   }
 
   // pyicloud base._authenticate_with_token. 신뢰한 세션이면 true.

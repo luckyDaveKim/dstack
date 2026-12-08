@@ -57,9 +57,11 @@ export function defaultDrive() {
 export class FakeApple {
   constructor({
     appleId = 'me@example.com', password = 'pw', protocol = 's2k', code = '123456',
-    phones = [{ id: 1, obfuscatedNumber: '•••-••••-••12' }], refuseFirstInit = false,
+    phones = [{ id: 1, obfuscatedNumber: '•••-••••-••12' }], refuseFirstInit = false, completeOk = false,
   } = {}) {
-    Object.assign(this, { appleId, password, protocol, code, phones, refuseFirstInit });
+    // completeOk: 2단계 인증 전에도 signin/complete 가 200 과 세션 토큰을 주고, accountLogin 은 신뢰하지 않으며
+    // Drive 주소를 빼고 준다 (icloudpd vcr 2fa_flow_valid_code.yml, pyicloud base.py:861).
+    Object.assign(this, { appleId, password, protocol, code, phones, refuseFirstInit, completeOk });
     this.iterations = 1000;
     this.salt = randomBytes(16);
     this.v = verifier(this);
@@ -173,6 +175,11 @@ export class FakeApple {
         return send(200, { authType: 'hsa2' }, { ...headers, 'X-Apple-Session-Token': token });
       }
       this.pendingSession = sid;
+      if (this.completeOk) {
+        const token = `st-${randomBytes(4).toString('hex')}`;
+        this.sessionTokens.add(token);
+        return send(200, { authType: 'hsa2' }, { ...headers, 'X-Apple-Session-Token': token });
+      }
       return send(409, { authType: 'hsa2' }, headers);
     }
     const authed = req.headers['x-apple-id-session-id'] === this.pendingSession && req.headers.scnt === 'scnt-3';
@@ -215,7 +222,7 @@ export class FakeApple {
       dsInfo: { dsid: '12345678901', hsaVersion: 2 },
       hsaTrustedBrowser: trusted,
       hsaChallengeRequired: !trusted,
-      webservices: { drivews: { url: `${this.url}/drivews` }, docws: { url: `${this.url}/docws` } },
+      webservices: trusted || !this.completeOk ? { drivews: { url: `${this.url}/drivews` }, docws: { url: `${this.url}/docws` } } : { findme: { url: 'x' } },
     });
     const webCookie = () => {
       const t = `v=2:t=${randomBytes(4).toString('hex')}`;

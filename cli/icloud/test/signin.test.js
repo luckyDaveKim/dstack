@@ -80,6 +80,20 @@ test('signIn: s2k_fo 계정, 첫 signin/init 을 -900007 로 거절하면 한 �
   assert.equal(apple.requests.filter((r) => r.path.endsWith('/signin/init')).length, 2);
 });
 
+test('signIn: signin/complete 가 200 이어도 accountLogin 이 신뢰하지 않으면 2단계 인증, 그 전 응답에 Drive 주소가 없어도 된다', async () => {
+  use({ completeOk: true });
+  const { session } = await signIn({ appleId: 'me@example.com', password: 'pw', ...script('123456') });
+  assert.deepEqual(paths().slice(2, 8), [
+    'POST /appleauth/auth/signin/complete',
+    'POST /setup/ws/1/accountLogin',
+    'GET /appleauth/auth',
+    'PUT /appleauth/auth/verify/trusteddevice/securitycode',
+    'POST /appleauth/auth/verify/trusteddevice/securitycode',
+    'GET /appleauth/auth/2sv/trust',
+  ]);
+  assert.deepEqual(session.webservices, { drivews: `${apple.url}/drivews`, docws: `${apple.url}/docws` });
+});
+
 test('signIn: 비밀번호가 틀리면 Apple 이 m1 을 거절하고 2단계 인증을 묻지 않는다', async () => {
   use();
   const io = script();
