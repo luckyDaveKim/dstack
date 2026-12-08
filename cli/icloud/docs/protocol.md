@@ -134,7 +134,7 @@ SRP-6a (pysrp `srp/_pysrp.py`). `bytes(n)` 은 앞의 0 이 없는 big-endian, `
 | k | H(N \| PAD(g)) | `_pysrp.py:358`, `_pysrp.py:181` (width 가 있으면 PAD) |
 | u | H(PAD(A) \| PAD(B)) | `_pysrp.py:420` |
 | x | H(salt \| H(":" \| P)). no_username_in_x 라 ":" 앞에 이름이 없습니다 | `_pysrp.py:214` |
-| S | (B - k·g^x)^(a + u·x) mod N | `_pysrp.py:430` |
+| S | (B - k*g^x)^(a + u*x) mod N | `_pysrp.py:430` |
 | K | H(bytes(S)) | `_pysrp.py:432` |
 | M1 | H(H(bytes(N)) xor H(PAD(g)) \| H(I) \| salt \| bytes(A) \| bytes(B) \| K) | `_pysrp.py:201` `HNxorg`, `_pysrp.py:236` `calculate_M` |
 | M2 | H(bytes(A) \| M1 \| K) | `_pysrp.py:250` `calculate_H_AMK` |
@@ -143,7 +143,7 @@ B mod N 이 0 이거나 u 가 0 이면 멈춥니다 (`_pysrp.py:405` `process_ch
 
 ### 시험 벡터
 
-[srp_vector.py](srp_vector.py) 는 위 식을 hashlib 과 pow 만으로 옮겨 정한 a, b, salt 로 A, B, P, M1, M2 를 찍고, 서버 쪽 식 (A·v^u)^b 로 구한 S 가 클라이언트 S 와 같은지 확인합니다. `test/srp.test.js` 가 그 값을 씁니다.
+[srp_vector.py](srp_vector.py) 는 위 식을 hashlib 과 pow 만으로 옮겨 정한 a, b, salt 로 A, B, P, M1, M2 를 찍고, 서버 쪽 식 (A*v^u)^b 로 구한 S 가 클라이언트 S 와 같은지 확인합니다. `test/srp.test.js` 가 그 값을 씁니다.
 
 ```sh
 python3 -I docs/srp_vector.py

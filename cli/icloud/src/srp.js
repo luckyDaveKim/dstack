@@ -73,7 +73,7 @@ export function clientKeys(aBytes = randomBytes(WIDTH)) {
 
 /**
  * signin/complete 에 보낼 m1, m2.
- * x = H(salt | H(":" | P)), u = H(PAD(A) | PAD(B)), S = (B - k·g^x)^(a + u·x), K = H(S),
+ * x = H(salt | H(":" | P)), u = H(PAD(A) | PAD(B)), S = (B - k*g^x)^(a + u*x), K = H(S),
  * M1 = H(H(N) xor H(PAD(g)) | H(appleId) | salt | A | B | K), M2 = H(A | M1 | K)
  */
 export function proof({ appleId, a, A, salt, B, key }) {
