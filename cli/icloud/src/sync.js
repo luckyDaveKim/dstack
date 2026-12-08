@@ -1,0 +1,146 @@
+// iCloud 폴더 → 로컬 폴더 한 방향 미러. iCloud 에는 아무것도 쓰지 않는다.
+// 로컬 폴더의 .icloud-sync.json(목록 파일)에 sync 가 만든 파일만 적고, 그 파일만 바꾸거나 지운다.
+import { lstat, mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { SessionExpired } from './auth.js';
+
+export const MANIFEST = '.icloud-sync.json';
+const CONCURRENCY = 4;
+const SAVE_EVERY = 100;
+
+/**
+ * 목록 파일 모양.
+ * { version: 1, remote: "<원격 경로>", files: { "<상대 경로>": { etag, size, mtime } } }
+ * etag 가 null 인 칸은 받기 시작했지만 끝나지 않은 파일이다. 그 경로는 sync 것이고 다음에 다시 받는다.
+ */
+const emptyManifest = (remote) => ({ version: 1, remote, files: {} });
+
+/**
+ * 할 일 정하기. remote: 상대 경로 → DriveNode, manifest: 목록 파일, local: 로컬에 이미 있는 상대 경로.
+ * - add: 원격에만 있고 로컬에 없다
+ * - change: sync 가 만든 파일인데 etag 나 크기가 바뀌었거나 로컬에서 없어졌다
+ * - remove: sync 가 만든 파일인데 원격에서 없어졌다
+ * - conflict: 원격에 있는데 로컬에 sync 가 만들지 않은 파일이 이미 있다. 건드리지 않는다
+ * 목록 파일에 없는 로컬 파일은 지우지도 바꾸지도 않는다.
+ */
+export function planSync(remote, manifest, local) {
+  const known = manifest.files;
+  const plan = { add: [], change: [], remove: [], conflict: [], unchanged: 0 };
+  for (const [rel, node] of remote) {
+    const had = known[rel];
+    if (rel === MANIFEST) plan.conflict.push(rel);
+    else if (!had) (local.has(rel) ? plan.conflict : plan.add).push(rel);
+    else if (had.etag !== node.etag || had.size !== node.size || !local.has(rel)) plan.change.push(rel);
+    else plan.unchanged++;
+  }
+  for (const rel of Object.keys(known)) if (!remote.has(rel)) plan.remove.push(rel);
+  for (const k of ['add', 'change', 'remove', 'conflict']) plan[k].sort();
+  return plan;
+}
+
+async function exists(path) {
+  try {
+    await lstat(path);
+    return true;
+  } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+    throw e;
+  }
+}
+
+async function readManifest(dir, remote) {
+  let data;
+  try {
+    data = JSON.parse(await readFile(join(dir, MANIFEST), 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return emptyManifest(remote);
+    throw new Error(`${join(dir, MANIFEST)} 를 읽지 못했습니다: ${e.message}`);
+  }
+  if (data?.version !== 1 || typeof data.files !== 'object' || data.files === null) {
+    throw new Error(`${join(dir, MANIFEST)} 가 icloud sync 목록 파일이 아닙니다.`);
+  }
+  // 목록 파일은 로컬 파일이지만 그 경로를 지우므로 폴더 밖을 가리키는 칸이 있으면 쓰지 않는다.
+  const outside = Object.keys(data.files).find((rel) => rel.split('/').some((p) => p === '' || p === '.' || p === '..'));
+  if (outside !== undefined) throw new Error(`${join(dir, MANIFEST)} 에 폴더 밖을 가리키는 경로가 있습니다: ${outside}`);
+  // 다른 원격 폴더의 미러에 받으면 지금 원격에 없는 파일을 모두 지우게 되므로 멈춘다.
+  if (data.remote !== remote) {
+    throw new Error(`${dir} 는 다른 원격 폴더(${data.remote})의 미러입니다. 다른 로컬 폴더를 주세요.`);
+  }
+  return data;
+}
+
+async function writeManifest(dir, manifest) {
+  const path = join(dir, MANIFEST);
+  const tmp = `${path}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(manifest, null, 1) + '\n');
+  await rename(tmp, path);
+}
+
+// 지운 파일의 빈 부모 폴더를 root 까지 지운다. 비어 있지 않으면 rmdir 이 실패하고 거기서 멈춘다.
+async function pruneEmpty(root, rel) {
+  for (let d = dirname(rel); d !== '.' && d !== '/'; d = dirname(d)) {
+    try {
+      await rmdir(join(root, d));
+    } catch {
+      return;
+    }
+  }
+}
+
+/**
+ * remoteNode(폴더) 를 localDir 로 미러한다. dryRun 이면 계획만 돌려준다.
+ * 같은 일을 몇 번 돌려도, 중간에 멈춘 뒤 다시 돌려도 같은 결과가 되게 한다:
+ * 받기 전에 받을 경로를 목록 파일에 먼저 적고(etag null), 받을 때마다 채운다.
+ */
+export async function runSync(drive, remoteNode, remotePath, localDir, { dryRun = false } = {}) {
+  const dir = resolve(localDir);
+  const { files, dirs, skipped } = await drive.walk(remoteNode);
+  const manifest = await readManifest(dir, remotePath);
+  const local = new Set();
+  for (const rel of files.keys()) if (await exists(join(dir, rel))) local.add(rel);
+  const plan = planSync(files, manifest, local);
+  const result = { ...plan, skipped, failed: [] };
+  if (dryRun) return result;
+
+  await mkdir(dir, { recursive: true });
+  const fetch = [...plan.add, ...plan.change];
+  for (const rel of fetch) manifest.files[rel] = { etag: null, size: null, mtime: null };
+  if (fetch.length || plan.remove.length || !(await exists(join(dir, MANIFEST)))) await writeManifest(dir, manifest);
+  for (const d of dirs) if (!(await exists(join(dir, d)))) await mkdir(join(dir, d), { recursive: true });
+
+  let done = 0;
+  let next = 0;
+  let stop = null;
+  const worker = async () => {
+    while (next < fetch.length && !stop) {
+      const rel = fetch[next++];
+      const node = files.get(rel);
+      try {
+        await drive.download(node, join(dir, rel), { overwrite: true });
+        manifest.files[rel] = { etag: node.etag, size: node.size, mtime: node.modified };
+        if (++done % SAVE_EVERY === 0) await writeManifest(dir, manifest);
+      } catch (e) {
+        if (e instanceof SessionExpired) stop = e;
+        else result.failed.push({ path: rel, error: e.message });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, fetch.length) }, worker));
+  if (stop) {
+    await writeManifest(dir, manifest);
+    throw stop;
+  }
+
+  for (const rel of plan.remove) {
+    try {
+      await rm(join(dir, rel), { force: true });
+    } catch (e) {
+      result.failed.push({ path: rel, error: e.message });
+      continue;
+    }
+    delete manifest.files[rel];
+    await pruneEmpty(dir, rel);
+  }
+  if (fetch.length || plan.remove.length) await writeManifest(dir, manifest);
+  return result;
+}
