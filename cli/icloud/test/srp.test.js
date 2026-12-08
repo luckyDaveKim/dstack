@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { clientKeys, passwordKey, proof } from '../src/srp.js';
 
 // 기대값은 pysrp(rfc5054_enable, no_username_in_x, SHA256, NG_2048)와 pyicloud SrpPassword 를
-// hashlib 과 pow 만으로 옮긴 Python 스크립트로 만들었다 (docs/protocol.md "시험 벡터").
+// hashlib 과 pow 만으로 옮긴 docs/srp_vector.py 로 만들었다 (python3 -I docs/srp_vector.py 로 다시 볼 수 있다).
 // 그 스크립트는 서버 쪽 S 도 따로 계산해 클라이언트 S 와 같은지 확인한다.
 const sha = (s) => createHash('sha256').update(s).digest();
 const a = Buffer.concat(Array(8).fill(sha('client-a')));
