@@ -37,18 +37,24 @@ const iso = (s) => {
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 };
 
-/** drivews 가 준 항목 하나 → DriveNode. 모르는 type 이나 경로로 쓸 수 없는 이름이면 null. */
+/**
+ * drivews 가 준 항목 하나 → DriveNode. 모르는 type 이나 경로로 쓸 수 없는 이름이면 null.
+ * 파일은 내려받을 docwsid 와 zone 이 있어야 한다. 폴더는 drivewsid 만 있으면 되고,
+ * zone 이 없으면 drivewsid(FOLDER::<zone>::<id>)에서, 앱 보관함 이름이 없으면 zone 에서 가져온다.
+ */
 export function parseNode(raw) {
   const type = TYPES[raw?.type];
-  if (!type || typeof raw.drivewsid !== 'string' || typeof raw.docwsid !== 'string' || typeof raw.zone !== 'string') return null;
-  const base = typeof raw.name === 'string' ? raw.name : '';
+  if (!type || typeof raw.drivewsid !== 'string') return null;
+  const zone = typeof raw.zone === 'string' ? raw.zone : raw.drivewsid.split('::')[1];
+  if (type === 'file' && (typeof raw.docwsid !== 'string' || typeof raw.zone !== 'string')) return null;
+  const base = typeof raw.name === 'string' && raw.name ? raw.name : type === 'app_library' ? zone ?? '' : '';
   const name = raw.extension ? `${base}.${raw.extension}` : base;
   if (!safeName(name)) return null;
   const size = Number(raw.size ?? 0);
   return {
-    id: raw.docwsid,
+    id: typeof raw.docwsid === 'string' ? raw.docwsid : '',
     drivewsid: raw.drivewsid,
-    zone: raw.zone,
+    zone: zone ?? '',
     type,
     name,
     size: Number.isFinite(size) && size >= 0 ? size : 0,

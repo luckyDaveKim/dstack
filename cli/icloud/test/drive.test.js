@@ -49,11 +49,19 @@ test('parseNode: 앱 보관함과 폴더', () => {
   assert.equal(parseNode({ ...APP, type: 'FOLDER', name: 'Test' }).type, 'folder');
 });
 
+test('parseNode: 앱 보관함 목록에 zone, docwsid, 이름이 빠져 있어도 drivewsid 로 찾아 들어갈 수 있다', () => {
+  const { zone, docwsid, name, ...bare } = APP;
+  assert.deepEqual(parseNode(bare), {
+    id: '', drivewsid: APP.drivewsid, zone: 'com.apple.Keynote', type: 'app_library', name: 'com.apple.Keynote', size: 0, modified: null, etag: '2m',
+  });
+});
+
 test('parseNode: 모르는 type 과 로컬 경로로 쓸 수 없는 이름은 버린다', () => {
   assert.equal(parseNode({ ...FILE, type: 'PACKAGE_X' }), null);
   assert.equal(parseNode({ ...FILE, name: '..', extension: undefined }), null);
   assert.equal(parseNode({ ...FILE, name: 'a/b' }), null);
-  assert.equal(parseNode({ ...FILE, docwsid: undefined }), null);
+  assert.equal(parseNode({ ...FILE, docwsid: undefined }), null, '파일은 docwsid 가 없으면 내려받지 못한다');
+  assert.equal(parseNode({ ...FILE, zone: undefined }), null);
 });
 
 const stubDrive = (body) => new Drive(
