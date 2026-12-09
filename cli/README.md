@@ -16,12 +16,14 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 
 ## 계정 이름과 기본 계정
 
-모든 CLI가 계정을 여럿 둘 수 있고 같은 규칙을 씁니다 (Google CLI는 gtask 0.4.0, gcal 0.6.0, gmail 0.6.0, gsheet, gdoc, gdrive 0.2.0부터, naver-mail은 0.4.0부터).
+모든 CLI가 계정을 여럿 둘 수 있고 같은 규칙을 씁니다 (Google CLI는 gtask 0.4.0, gcal 0.6.0, gmail 0.6.0, gsheet, gdoc, gdrive 0.2.0부터, naver-mail은 0.4.0부터). `--replace`와 `--no-browser`, `--port`는 Google CLI만 받습니다 (gtask 0.5.0, gcal 0.7.0, gmail 0.7.0, gsheet, gdoc, gdrive 0.3.0부터).
 
 | 할 일 | 명령 |
 | --- | --- |
 | 계정 더하기 | `<이름> auth`. 계정 이름은 로그인한 계정 id다. Google은 email의 `@` 앞부분(`1k2m3g4@gmail.com`이면 `1k2m3g4`), naver-mail은 네이버 아이디 |
 | 이름을 직접 주기 | `<이름> auth --name <계정 이름>`. 그 이름을 다른 계정이 이미 쓰면 `auth`는 저장하지 않고 이것을 쓰라고 알린다 |
+| 덮어쓰기 | `<이름> auth --replace`. 그 이름을 다른 email의 계정이 쓰면 `auth`는 저장하지 않고 종료 코드 3으로 끝난다. 이것을 주면 그 토큰을 덮어쓴다 |
+| 브라우저 없는 기계에서 로그인 | `<이름> auth --no-browser --port <n> [--account <계정 이름>] [--replace]`. 브라우저를 열지 않고 stdout에 `AUTH_URL <주소>`를 찍은 뒤 `127.0.0.1:<n>`에서 리디렉트를 기다린다. 저장하면 `SAVED <계정 이름> <email>`을 찍는다. `--account`는 저장할 이름이다. 다른 기계의 브라우저는 `ssh -L <n>:127.0.0.1:<n>`으로 잇는다 (각 README의 "브라우저 없는 기계에서 로그인") |
 | 계정 목록 | `<이름> accounts`. `*`가 기본 계정이다. `--json`은 계정마다 `name`, `default`(기본이면 `true`)와 email(naver-mail은 `user`)을 준다 |
 | 기본 계정 바꾸기 | `<이름> accounts --set-default <계정 이름>`. 처음 로그인한 계정이 기본 계정이 된다 |
 | 계정 골라 쓰기 | `-a <계정 이름>` 또는 `<이름 대문자>_ACCOUNT`. 주지 않거나 `default`를 주면 기본 계정이다 |
