@@ -173,8 +173,10 @@ export async function cmdGet([path], opts) {
     const node = await drive.resolve(path);
     if (isFolder(node)) throw new Error(`${path} 는 폴더입니다. 폴더는 \`icloud sync <원격 폴더> <로컬 폴더>\` 로 받습니다.`);
     if (opts.out === '-') return drive.fetchTo(node, process.stdout);
-    let target = resolve(opts.out ?? node.name);
-    if ((await stat(target).catch(() => null))?.isDirectory()) target = join(target, node.name);
+    // 로컬 이름은 NFC 로 쓴다 (sync 와 같다).
+    const name = node.name.normalize('NFC');
+    let target = resolve(opts.out ?? name);
+    if ((await stat(target).catch(() => null))?.isDirectory()) target = join(target, name);
     await drive.download(node, target);
     out(target);
   });

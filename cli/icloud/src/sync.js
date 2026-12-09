@@ -76,6 +76,59 @@ async function writeManifest(dir, manifest) {
   await rename(tmp, path);
 }
 
+const nfc = (s) => s.normalize('NFC');
+
+// 예전 판이 원격 이름 그대로(분해형 NFD 포함) 적은 미러를 NFC 이름으로 한 번 옮긴다. 다시 받지 않는다.
+// dryRun 이면 목록만 메모리에서 바꾼다. 맥(APFS)은 두 꼴을 같은 이름으로 보고 리눅스는 다른 이름으로 보므로,
+// 옮기기 전에 두 경로가 같은 것(inode)인지 본다: 같으면 이름 꼴만 바꾸고, 다르면 NFC 쪽으로 옮긴다.
+async function migrateToNfc(dir, manifest, dryRun) {
+  const old = Object.keys(manifest.files).filter((rel) => rel !== nfc(rel));
+  if (old.length === 0) return;
+  if (!dryRun) {
+    // 폴더를 얕은 것부터. 부모를 바꾼 뒤에는 자식을 NFC 부모 아래에서 찾는다.
+    const folders = new Set();
+    for (const rel of old) {
+      const parts = rel.split('/');
+      for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join('/'));
+    }
+    const byDepth = [...folders].sort((a, b) => a.split('/').length - b.split('/').length);
+    for (const f of byDepth) {
+      const name = f.slice(f.lastIndexOf('/') + 1);
+      if (name === nfc(name)) continue;
+      const parent = nfc(f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
+      await renameIfSame(join(dir, parent, name), join(dir, parent, nfc(name)));
+    }
+    for (const rel of old) {
+      const to = join(dir, nfc(rel));
+      const base = rel.slice(rel.lastIndexOf('/') + 1);
+      const from = [join(dir, nfc(dirname(rel)), base), join(dir, rel)];
+      for (const f of from) {
+        if (!(await exists(f))) continue;
+        await mkdir(dirname(to), { recursive: true });
+        if (!(await renameIfSame(f, to)) && !(await exists(to))) await rename(f, to);
+        break;
+      }
+    }
+  }
+  for (const rel of old) {
+    manifest.files[nfc(rel)] ??= manifest.files[rel];
+    delete manifest.files[rel];
+  }
+  if (dryRun) return;
+  await writeManifest(dir, manifest);
+  for (const rel of old) await pruneEmpty(dir, rel, new Set());
+}
+
+// from 과 to 가 같은 것(같은 inode)이면 이름 꼴만 바꾸고 true. from 이 없거나 다른 것이면 false.
+async function renameIfSame(from, to) {
+  const a = await lstat(from).catch(() => null);
+  if (!a) return false;
+  const b = await lstat(to).catch(() => null);
+  if (b && (b.ino !== a.ino || b.dev !== a.dev)) return false;
+  if (from !== to) await rename(from, to);
+  return true;
+}
+
 // 지운 파일의 빈 부모 폴더를 root 까지 지운다. 원격에 있는 폴더(keep)나 비어 있지 않은 폴더에서 멈춘다.
 async function pruneEmpty(root, rel, keep) {
   for (let d = dirname(rel); d !== '.' && d !== '/' && !keep.has(d); d = dirname(d)) {
@@ -94,8 +147,14 @@ async function pruneEmpty(root, rel, keep) {
  */
 export async function runSync(drive, remoteNode, remotePath, localDir, { dryRun = false } = {}) {
   const dir = resolve(localDir);
-  const { files, dirs, skipped } = await drive.walk(remoteNode);
+  const walked = await drive.walk(remoteNode);
+  // 로컬 경로는 늘 NFC 로 쓴다. iCloud 는 한글 이름을 분해형(NFD)으로 줄 때가 있는데, 리눅스는 두 꼴을 다른 이름으로 보고
+  // 분해형 한글은 바이트가 세 배쯤이라 255 바이트 이름 한도를 넘기도 한다.
+  const files = new Map([...walked.files].map(([rel, node]) => [nfc(rel), node]));
+  const dirs = walked.dirs.map(nfc);
+  const { skipped } = walked;
   const manifest = await readManifest(dir, remotePath);
+  await migrateToNfc(dir, manifest, dryRun);
   const local = new Set();
   for (const rel of files.keys()) if (await exists(join(dir, rel))) local.add(rel);
   const plan = planSync(files, manifest, local);

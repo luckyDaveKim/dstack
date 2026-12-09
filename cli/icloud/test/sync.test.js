@@ -128,3 +128,29 @@ test('runSync: --dry-run 은 아무것도 쓰지 않고, 다른 원격 폴더의
   await writeFile(join(dir, MANIFEST), JSON.stringify({ version: 1, remote: 'R', files: { '../escape': { etag: 'e' } } }));
   await assert.rejects(runSync(drive, {}, 'R', dir), /폴더 밖을 가리키는 경로/);
 });
+
+test('runSync: 분해형(NFD) 원격 이름은 NFC 로 쓰고, 예전 판이 NFD 로 쓴 미러는 다시 받지 않고 NFC 로 옮긴다', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'icloud-sync-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const nfdRel = '한글 폴더/메모.md'.normalize('NFD');
+  const nfcRel = '한글 폴더/메모.md'.normalize('NFC');
+  const node = { etag: 'e1', size: 2, modified: '2026-01-01T00:00:00Z', content: 'hi' };
+  const drive = fakeDrive({ [nfdRel]: node });
+
+  // 예전 판이 남긴 미러: 파일과 목록 파일이 NFD 이름이다.
+  await mkdir(join(dir, '한글 폴더'.normalize('NFD')), { recursive: true });
+  await writeFile(join(dir, nfdRel), 'hi');
+  await writeFile(join(dir, MANIFEST), JSON.stringify({ version: 1, remote: 'R', files: { [nfdRel]: { etag: 'e1', size: 2, mtime: node.modified } } }));
+
+  const r = await runSync(drive, {}, 'R', dir);
+  assert.deepEqual(drive.downloads, [], '이미 있는 파일은 다시 받지 않는다');
+  assert.deepEqual([r.add, r.change, r.remove], [[], [], []]);
+  assert.deepEqual(Object.keys(await tree(dir)).sort(), [`${'한글 폴더'.normalize('NFC')}/`, nfcRel].sort());
+  const manifest = JSON.parse(await readFile(join(dir, MANIFEST), 'utf8'));
+  assert.deepEqual(Object.keys(manifest.files), [nfcRel]);
+
+  // 새 미러: NFD 원격 이름을 처음부터 NFC 로 쓴다.
+  const fresh = join(dir, 'fresh');
+  await runSync(fakeDrive({ [nfdRel]: node }), {}, 'R', fresh);
+  assert.deepEqual(Object.keys(await tree(fresh)).sort(), [`${'한글 폴더'.normalize('NFC')}/`, nfcRel].sort());
+});
