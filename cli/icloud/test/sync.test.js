@@ -154,3 +154,16 @@ test('runSync: 분해형(NFD) 원격 이름은 NFC 로 쓰고, 예전 판이 NFD
   await runSync(fakeDrive({ [nfdRel]: node }), {}, 'R', fresh);
   assert.deepEqual(Object.keys(await tree(fresh)).sort(), [`${'한글 폴더'.normalize('NFC')}/`, nfcRel].sort());
 });
+
+test('runSync: 예전 목록 파일의 분해형 이름이 디스크 이름 한도(255바이트)를 넘어도 멈추지 않고 NFC 이름으로 받는다', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'icloud-sync-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const long = '가나다라마바사아자차카타파하'.repeat(6) + '.md'; // NFC 약 255바이트 밑, NFD 는 넘는다
+  assert.ok(Buffer.byteLength(long.normalize('NFD')) > 255 && Buffer.byteLength(long.normalize('NFC')) <= 255);
+  const node = { etag: 'e1', size: 2, modified: '2026-01-01T00:00:00Z', content: 'hi' };
+  await writeFile(join(dir, MANIFEST), JSON.stringify({ version: 1, remote: 'R', files: { [long.normalize('NFD')]: { etag: null, size: null, mtime: null } } }));
+  const drive = fakeDrive({ [long.normalize('NFD')]: node });
+  const r = await runSync(drive, {}, 'R', dir);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(Object.keys(await tree(dir)), [long.normalize('NFC')]);
+});

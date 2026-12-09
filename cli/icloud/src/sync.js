@@ -43,7 +43,8 @@ async function exists(path) {
     await lstat(path);
     return true;
   } catch (e) {
-    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+    // ENAMETOOLONG: 그 이름으로는 이 디스크에 파일이 있을 수 없다 (예전 판의 분해형 이름이 255바이트를 넘은 경우).
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'ENAMETOOLONG') return false;
     throw e;
   }
 }
