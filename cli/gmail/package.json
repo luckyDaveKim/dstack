@@ -1,6 +1,6 @@
 {
   "name": "@dstack-cli/gmail",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Gmail 메일을 터미널에서 읽고 보내는 CLI",
   "keywords": [
     "gmail",
