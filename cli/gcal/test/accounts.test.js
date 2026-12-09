@@ -129,7 +129,8 @@ test('그 이름을 다른 계정이 쓰면 저장하지 않고, --name 으로 �
   await assert.rejects(auth.acceptLoginToken(loginResponse('me@company.com')), (e) => {
     assert.equal(e.message,
       'me 이름은 이미 다른 계정(me@gmail.com)이 씁니다. 토큰을 저장하지 않았습니다. ' +
-      `\`${CLI} auth --name <이름>\` 으로 다른 이름을 주세요.`);
+      `\`${CLI} auth --name <이름>\` 으로 다른 이름을 주거나 --replace 로 덮어쓰세요.`);
+    assert.equal(e.exitCode, 3);
     return true;
   });
   assert.equal((await readToken('token.me.json')).access_token, 'fake-access');

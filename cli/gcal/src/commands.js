@@ -125,13 +125,26 @@ function printEvent(ev) {
 
 // ---------- 명령 ----------
 
+// --port 값. 주지 않으면 0 (OS가 빈 포트를 고른다).
+function parsePort(s) {
+  if (s === undefined) return 0;
+  const port = Number(s);
+  if (!/^\d+$/.test(s) || port < 1 || port > 65535) throw new Error(`--port 는 1에서 65535 사이의 숫자여야 합니다: ${s}`);
+  return port;
+}
+
 export async function cmdAuth(_pos, opts) {
   if (opts.logout) {
     out(`${await logout()} 계정에서 로그아웃했습니다.`);
     return;
   }
-  const me = await login({ credentials: opts.credentials, name: opts.name });
-  out(`${me.name} 계정으로 로그인했습니다${me.email ? ` (${me.email})` : ''}. ` +
+  const noBrowser = Boolean(opts['no-browser']);
+  const me = await login({
+    credentials: opts.credentials, name: opts.name, port: parsePort(opts.port), noBrowser, replace: opts.replace,
+  });
+  // --no-browser 의 stdout 은 부르는 프로그램이 읽으므로 사람이 읽을 안내는 stderr 로 보낸다.
+  if (noBrowser) out(`SAVED ${me.name} ${me.email ?? '-'}`);
+  (noBrowser ? console.error : out)(`${me.name} 계정으로 로그인했습니다${me.email ? ` (${me.email})` : ''}. ` +
     (me.isDefault ? '기본 계정입니다.' : `기본 계정으로 쓰려면 \`gcal accounts --set-default ${me.name}\` 를 실행하세요.`));
 }
 

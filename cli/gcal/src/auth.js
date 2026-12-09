@@ -110,8 +110,25 @@ function openBrowser(url) {
   }
 }
 
+// 127.0.0.1:<port>에서 듣는다. port가 0이면 OS가 고른다.
+async function listen(server, port) {
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', resolve);
+    });
+  } catch (e) {
+    if (e.code === 'EADDRINUSE') throw new Error(`127.0.0.1:${port} 포트를 이미 다른 프로그램이 씁니다. 그 프로그램을 끄거나 다른 --port 를 주세요.`);
+    if (e.code === 'EACCES') throw new Error(`127.0.0.1:${port} 포트를 열 권한이 없습니다. 1024 이상의 --port 를 주세요.`);
+    throw e;
+  }
+}
+
 // 루프백 주소로 리디렉트를 받는 설치형 앱 OAuth 흐름 (PKCE 사용).
-export async function login({ credentials, name } = {}) {
+// noBrowser면 브라우저를 열지 않고 로그인 주소를 stdout에 `AUTH_URL <주소>` 한 줄로 쓴다.
+// 다른 기계의 브라우저가 ssh -L 로 이 기계의 port에 리디렉트를 보내게 하려는 것이다.
+// 그때 -a 로 준 이름은 --name 처럼 저장할 이름이다.
+export async function login({ credentials, name, port = 0, noBrowser = false, replace = false } = {}) {
   if (credentials) {
     await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
     await copyFile(credentials, CREDENTIALS);
@@ -123,7 +140,7 @@ export async function login({ credentials, name } = {}) {
   const state = randomBytes(16).toString('hex');
 
   const server = createServer();
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listen(server, port);
   const redirectUri = `http://127.0.0.1:${server.address().port}`;
 
   const url = `${AUTH_URL}?${new URLSearchParams({
@@ -138,9 +155,14 @@ export async function login({ credentials, name } = {}) {
     state,
   })}`;
 
-  console.error('브라우저에서 Google 로그인을 마치세요. 열리지 않으면 아래 주소를 여세요:\n');
-  console.error(url + '\n');
-  openBrowser(url);
+  if (noBrowser) {
+    await new Promise((resolve) => process.stdout.write(`AUTH_URL ${url}\n`, resolve));
+    console.error(`브라우저에서 위 AUTH_URL 주소를 열어 Google 로그인을 마치세요. ${redirectUri} 로 오는 리디렉트를 기다립니다.`);
+  } else {
+    console.error('브라우저에서 Google 로그인을 마치세요. 열리지 않으면 아래 주소를 여세요:\n');
+    console.error(url + '\n');
+    openBrowser(url);
+  }
 
   const code = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('5분 안에 로그인이 끝나지 않았습니다.')), 5 * 60_000);
@@ -177,19 +199,19 @@ export async function login({ credentials, name } = {}) {
     redirect_uri: redirectUri,
     grant_type: 'authorization_code',
   });
-  return acceptLoginToken(tok, { name });
+  return acceptLoginToken(tok, { name: name ?? (noBrowser ? account : undefined), replace });
 }
 
 // 로그인 끝에 받은 토큰 응답을 저장하고 { name, email, isDefault }를 돌려준다.
 // 테스트가 브라우저 없이 가짜 응답으로 부를 수 있게 떼어 둔다.
 // 꼭 필요한 권한이 빠졌으면 저장하지 않고 실패로 끝낸다 (그 계정의 예전 토큰은 그대로 둔다).
 // 응답에 scope 칸이 없으면 받은 권한을 모르므로 막지 않는다.
-// 기본 계정이 없으면 이 계정이 기본이 된다.
-export async function acceptLoginToken(tok, { name: given } = {}) {
+// 기본 계정이 없으면 이 계정이 기본이 된다. replace면 다른 계정이 쓰는 이름이어도 덮어쓴다.
+export async function acceptLoginToken(tok, { name: given, replace = false } = {}) {
   const missing = missingScopes(parseScopes(tok.scope));
   if (missing?.length) throw new Error(loginMissingMessage(missing));
   const email = await fetchEmail(tok.access_token);
-  const name = await loginName(email, given);
+  const name = await loginName(email, given, replace);
   await saveToken(name, tok, { email });
   const config = await readConfig();
   if (!config.default && name !== DEFAULT_ACCOUNT && !(await readJson(LEGACY_TOKEN))) {
@@ -200,8 +222,8 @@ export async function acceptLoginToken(tok, { name: given } = {}) {
 
 // 로그인한 계정을 저장할 이름. --name으로 준 이름, 같은 email로 로그인한 계정이 있으면 그 이름,
 // 아니면 email의 @ 앞부분이다. -a로 이름을 주었으면 로그인한 계정이 그 이름이어야 한다.
-// 그 이름을 다른 계정이 쓰고 있으면 저장하지 않는다 (--name으로 다른 이름을 준다).
-async function loginName(email, given) {
+// 그 이름을 다른 계정이 쓰고 있으면 저장하지 않는다 (--name으로 다른 이름을 주거나 --replace로 덮어쓴다).
+async function loginName(email, given, replace) {
   await migrateLegacyToken();
   if (given) {
     checkName(given);
@@ -225,9 +247,10 @@ async function loginName(email, given) {
   }
   const there = saved.find((a) => a.name === name);
   // 그 이름의 토큰은 다른 계정의 것이다. email을 모르는 예전 토큰은 이름을 직접 주었을 때만 덮어쓴다.
-  if (there && (there.email || !wanted)) {
-    throw new Error(`${name} 이름은 이미 다른 계정${there.email ? `(${there.email})` : ''}이 씁니다. 토큰을 저장하지 않았습니다. ` +
-      '`gcal auth --name <이름>` 으로 다른 이름을 주세요.');
+  if (there && (there.email || !wanted) && !replace) {
+    // 종료 코드 3은 이 경우만 쓴다. 부르는 프로그램이 --replace 로 다시 부를지 정할 수 있게 한다.
+    throw Object.assign(new Error(`${name} 이름은 이미 다른 계정${there.email ? `(${there.email})` : ''}이 씁니다. 토큰을 저장하지 않았습니다. ` +
+      '`gcal auth --name <이름>` 으로 다른 이름을 주거나 --replace 로 덮어쓰세요.'), { exitCode: 3 });
   }
   if (account && !given && email && auto !== account && !there) {
     throw new Error(`로그인한 계정(${email})이 ${account} 계정이 아니라 토큰을 저장하지 않았습니다. ` +

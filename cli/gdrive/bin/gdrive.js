@@ -11,6 +11,7 @@ const HELP = `gdrive: Google Drive 파일을 터미널에서 찾고, 받고, 올
   gdrive auth [--credentials <client_secret.json>] [--name <이름>]
                                                     로그인. 계정 이름은 email의 @ 앞부분 (처음 로그인한 계정이 기본 계정)
   gdrive auth --logout                              저장한 토큰 지우기
+  gdrive auth --no-browser --port <n> [--replace]   브라우저 없는 기계에서 로그인 (README "브라우저 없는 기계에서 로그인")
   gdrive accounts [--set-default <이름>]              로그인한 계정 목록 (* 표시가 기본 계정), 기본 계정 바꾸기
   gdrive list [<검색어>] [-n <개수>] [--folder <id>] 파일 목록, 바뀐 때 최신순 (기본 ${DEFAULT_MAX}개)
       [--type <종류>] [--since <시각>]
@@ -71,7 +72,10 @@ const COMMON = {
 };
 
 const COMMANDS = {
-  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' }, name: { type: 'string' } }],
+  auth: [c.cmdAuth, {
+    credentials: { type: 'string' }, logout: { type: 'boolean' }, name: { type: 'string' },
+    'no-browser': { type: 'boolean' }, port: { type: 'string' }, replace: { type: 'boolean' },
+  }],
   accounts: [c.cmdAccounts, { 'set-default': { type: 'string' } }],
   list: [c.cmdList, {
     query: { type: 'string', short: 'q' },
@@ -128,5 +132,5 @@ async function main(argv) {
 
 main(process.argv.slice(2)).catch((e) => {
   console.error(`gdrive: ${e.message}`);
-  process.exit(1);
+  process.exit(e.exitCode ?? 1);
 });

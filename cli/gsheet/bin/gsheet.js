@@ -11,6 +11,7 @@ const HELP = `gsheet: Google Sheets 스프레드시트를 터미널에서 읽고
   gsheet auth [--credentials <client_secret.json>] [--name <이름>]
                                                     로그인. 계정 이름은 email의 @ 앞부분 (처음 로그인한 계정이 기본 계정)
   gsheet auth --logout                              저장한 토큰 지우기
+  gsheet auth --no-browser --port <n> [--replace]   브라우저 없는 기계에서 로그인 (README "브라우저 없는 기계에서 로그인")
   gsheet accounts [--set-default <이름>]              로그인한 계정 목록 (* 표시가 기본 계정), 기본 계정 바꾸기
   gsheet list [<검색어>] [-n <개수>]                 스프레드시트 목록, 바뀐 때 최신순 (기본 ${DEFAULT_MAX}개)
   gsheet show <id>                                  시트 탭 목록과 크기
@@ -64,7 +65,10 @@ const COMMON = {
 };
 
 const COMMANDS = {
-  auth: [c.cmdAuth, { credentials: { type: 'string' }, logout: { type: 'boolean' }, name: { type: 'string' } }],
+  auth: [c.cmdAuth, {
+    credentials: { type: 'string' }, logout: { type: 'boolean' }, name: { type: 'string' },
+    'no-browser': { type: 'boolean' }, port: { type: 'string' }, replace: { type: 'boolean' },
+  }],
   accounts: [c.cmdAccounts, { 'set-default': { type: 'string' } }],
   list: [c.cmdList, { query: { type: 'string', short: 'q' }, max: { type: 'string', short: 'n' } }],
   show: [c.cmdShow, {}],
@@ -128,5 +132,5 @@ async function main(argv) {
 
 main(process.argv.slice(2)).catch((e) => {
   console.error(`gsheet: ${e.message}`);
-  process.exit(1);
+  process.exit(e.exitCode ?? 1);
 });
