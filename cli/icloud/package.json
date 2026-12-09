@@ -1,0 +1,36 @@
+{
+  "name": "@dstack-cli/icloud",
+  "version": "0.1.0",
+  "description": "iCloud Drive를 터미널에서 읽고 폴더를 로컬로 미러링하는 CLI (읽기 전용)",
+  "keywords": [
+    "icloud",
+    "icloud-drive",
+    "obsidian",
+    "sync",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "icloud": "bin/icloud.js"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luckyDaveKim/dstack.git",
+    "directory": "cli/icloud"
+  },
+  "homepage": "https://github.com/luckyDaveKim/dstack/tree/main/cli/icloud#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT"
+}
