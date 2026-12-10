@@ -8,7 +8,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { SessionExpired } from './auth.js';
 import { HttpError, appleReason } from './http.js';
-import { driveParams } from './signin.js';
+import { serviceParams } from './signin.js';
 
 export const ROOT_ID = 'FOLDER::com.apple.CloudDocs::root';
 const TYPES = { FOLDER: 'folder', FILE: 'file', APP_LIBRARY: 'app_library' };
@@ -81,9 +81,13 @@ async function mapLimit(items, n, fn) {
 export class Drive {
   /** hint: 세션이 끝났을 때 알릴 로그인 명령 */
   constructor(http, session, hint) {
+    const { drivews, docws } = session.webservices ?? {};
+    if (!drivews || !docws) {
+      throw new Error('이 계정에서 iCloud Drive 를 쓸 수 없습니다 (webservices 에 drivews, docws 가 없음). 기기에서 iCloud Drive 를 켰는지 보세요.');
+    }
     this.http = http;
-    this.ws = session.webservices;
-    this.params = driveParams(session);
+    this.ws = { drivews, docws };
+    this.params = serviceParams(session);
     this.hint = hint;
   }
 

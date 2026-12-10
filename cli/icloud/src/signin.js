@@ -28,9 +28,12 @@ const baseHeaders = { 'User-Agent': USER_AGENT, Origin: HOME, Referer: `${HOME}/
 
 /**
  * 세션 파일에 두는 것: 다시 로그인하지 않고 이어 쓰는 데 필요한 것만. 비밀번호는 없다.
- * { appleId, clientId, dsid, accountCountry, sessionToken, trustToken, webservices: { drivews, docws }, cookies }
+ * { appleId, clientId, dsid, accountCountry, sessionToken, trustToken, webservices: { drivews, docws, ckdatabasews }, cookies }
+ * webservices 에는 Apple 이 준 것만 있다. 필요한 주소가 없으면 그 명령이 알린다 (Drive, Reminders 생성자).
  */
 const PERSISTED = ['appleId', 'clientId', 'dsid', 'accountCountry', 'sessionToken', 'trustToken', 'webservices'];
+// 저장하는 서비스 주소. drivews, docws 는 Drive, ckdatabasews 는 CloudKit(미리 알림)
+const SERVICES = ['drivews', 'docws', 'ckdatabasews'];
 
 class Apple {
   constructor(saved) {
@@ -77,12 +80,12 @@ class Apple {
 
   // accountLogin, validate 응답 → dsid, webservices. 신뢰한 세션이면 true.
   // 2단계 인증 전 응답은 webservices 가 줄어 있을 수 있어 (pyicloud base.py:861 주석) 여기서는 있으면 받기만 한다.
+  // SERVICES 중 하나라도 있으면 그 응답의 주소로 바꾼다. 0.1.0 세션(drivews, docws 만)도 이어 쓸 때 ckdatabasews 가 채워진다.
   applyLogin(body) {
     if (body?.domainToUse) throw new Error(`Apple 이 ${body.domainToUse} 를 쓰라고 합니다. 중국 본토 계정은 지원하지 않습니다.`);
     if (body?.termsUpdateNeeded) throw new Error('iCloud 이용 약관이 바뀌었습니다. 브라우저로 icloud.com 에 로그인해 동의한 뒤 다시 실행하세요.');
-    const drivews = body?.webservices?.drivews?.url;
-    const docws = body?.webservices?.docws?.url;
-    if (typeof drivews === 'string' && typeof docws === 'string') this.state.webservices = { drivews, docws };
+    const ws = Object.fromEntries(SERVICES.map((k) => [k, body?.webservices?.[k]?.url]).filter(([, url]) => typeof url === 'string'));
+    if (Object.keys(ws).length) this.state.webservices = ws;
     const dsid = body?.dsInfo?.dsid;
     if (dsid !== undefined) this.state.dsid = String(dsid);
     return body?.hsaTrustedBrowser === true;
@@ -90,9 +93,6 @@ class Apple {
 
   // 신뢰한 세션을 돌려주기 전에 부른다.
   session() {
-    if (!this.state.webservices) {
-      throw new Error('이 계정에서 iCloud Drive 를 쓸 수 없습니다 (webservices 에 drivews, docws 가 없음). 기기에서 iCloud Drive 를 켰는지 보세요.');
-    }
     const out = Object.fromEntries(PERSISTED.map((k) => [k, this.state[k]]).filter(([, v]) => v !== undefined));
     return { ...out, cookies: this.http.cookies };
   }
@@ -278,9 +278,9 @@ export async function signIn({ appleId, password, previous, ask, say }) {
 // pyicloud base._request_pcs_for_service: isICDRSDisabled 면 고급 데이터 보호가 켜진 계정이다.
 async function adpWarning(apple) {
   try {
-    const r = await apple.http.call(`${SETUP}/requestWebAccessState`, { method: 'POST', query: driveParams(apple.state) });
+    const r = await apple.http.call(`${SETUP}/requestWebAccessState`, { method: 'POST', query: serviceParams(apple.state) });
     if (r.body?.isICDRSDisabled === true) {
-      return '이 계정은 고급 데이터 보호(Advanced Data Protection)가 켜져 있습니다. 이 CLI 는 그 계정의 Drive 를 읽지 못할 수 있습니다.';
+      return '이 계정은 고급 데이터 보호(Advanced Data Protection)가 켜져 있습니다. 이 CLI 는 그 계정의 Drive 와 미리 알림을 읽지 못할 수 있습니다.';
     }
   } catch {
     // 알림일 뿐이다.
@@ -288,8 +288,8 @@ async function adpWarning(apple) {
   return undefined;
 }
 
-/** drivews, docws 요청에 붙이는 query (pyicloud base.params). */
-export const driveParams = (s) => ({ ...CLIENT_PARAMS, clientId: s.clientId, dsid: s.dsid });
+/** drivews, docws, ckdatabasews 요청에 붙이는 query (pyicloud base.params). */
+export const serviceParams = (s) => ({ ...CLIENT_PARAMS, clientId: s.clientId, dsid: s.dsid });
 
 /**
  * 저장한 세션을 이어 쓴다 (pyicloud base.authenticate 의 _try_reuse_cached_session, _authenticate_with_token).

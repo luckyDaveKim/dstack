@@ -1,8 +1,9 @@
-// idmsa.apple.com, setup.icloud.com, drivews, docws 를 흉내 내는 가짜 서버.
+// idmsa.apple.com, setup.icloud.com, drivews, docws, ckdatabasews(미리 알림) 를 흉내 내는 가짜 서버.
 // SRP 는 서버 쪽 식(pysrp Verifier)으로 클라이언트의 m1, m2 를 실제로 확인한다. src/srp.js 를 쓰지 않는다.
 // 받은 요청은 requests 에 남겨 시험이 "Apple 에 무엇을 보냈는지" 볼 수 있게 한다.
 import { createHash, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { listRecord, reminderRecord } from './reminder-records.js';
 
 const N = BigInt('0xAC6BDB41324A9A9BF166DE5E1389582FAF72B6651987EE07FC3192943DB56050A37329CBB4A099ED8193E0757767A13DD52312AB4B03310DCD7F48A9DA04FD50E8083969EDB767B0CF6095179A163AB3661A05FBD5FAAAE82918A9962F0B93B855F97993EC975EEAA80D740ADBF4FF747359D041D5C33EA71D281E446B14773BCA97B43A23FB801676BD207A436C6481F1D2B9078717461A5B9D32E688F87748544523B524B0D57D5EA77A2775D2ECFA032CFBDBF52FB3786160279004E57AE6AF874E7303CE53299CCC041C7BC308D82A5698F3A8D0C38271AE35F8E9DBFBB694B5C803D89F7AE435DE236D525F54759B65E372FCD68EF20FA7111F9E4AFF73');
 const H = (...xs) => xs.reduce((h, x) => h.update(x), createHash('sha256')).digest();
@@ -54,18 +55,36 @@ export function defaultDrive() {
   return { root, apps: [keynote, obsidian] };
 }
 
+/** 기본 미리 알림: 목록 둘, 끝난 것 하나, 최근 삭제된 것 하나, 지운 레코드 하나. changes/zone 이 이 차례로 준다. */
+export function defaultReminders() {
+  return [
+    listRecord('L-TODO', '할 일'),
+    listRecord('L-SHOP', '장보기'),
+    reminderRecord('R-REPORT', '보고서', { list: 'L-TODO', due: Date.parse('2026-12-10T06:00:00Z'), priority: 1, flagged: true, notes: '3쪽까지' }),
+    reminderRecord('R-MILK', '우유', { list: 'L-SHOP', due: Date.parse('2026-12-10T00:00:00Z'), allDay: true }),
+    reminderRecord('R-DONE', '끝난 일', { list: 'L-TODO', completed: Date.parse('2026-12-09T01:00:00Z') }),
+    reminderRecord('R-TRASH', '휴지통', { list: 'L-TODO', deleted: true }),
+    { recordName: 'R-GONE', deleted: true },
+    reminderRecord('R-TAX', '세금', { list: 'L-TODO', due: Date.parse('2026-12-01T00:00:00Z'), allDay: true }),
+  ];
+}
+
 export class FakeApple {
   constructor({
     appleId = 'me@example.com', password = 'pw', protocol = 's2k', code = '123456',
     phones = [{ id: 1, obfuscatedNumber: '•••-••••-••12' }], refuseFirstInit = false, completeOk = false,
+    services = ['drivews', 'docws', 'ckdatabasews'],
   } = {}) {
     // completeOk: 2단계 인증 전에도 signin/complete 가 200 과 세션 토큰을 주고, accountLogin 은 신뢰하지 않으며
     // Drive 주소를 빼고 준다 (icloudpd vcr 2fa_flow_valid_code.yml, pyicloud base.py:861).
-    Object.assign(this, { appleId, password, protocol, code, phones, refuseFirstInit, completeOk });
+    // services: 신뢰한 accountLogin, validate 응답의 webservices 에 넣을 서비스
+    Object.assign(this, { appleId, password, protocol, code, phones, refuseFirstInit, completeOk, services });
     this.iterations = 1000;
     this.salt = randomBytes(16);
     this.v = verifier(this);
     this.drive = defaultDrive();
+    this.reminders = defaultReminders();
+    this.pageSize = 3;
     this.requests = [];
     this.sessionTokens = new Set();
     this.trustTokens = new Set();
@@ -222,7 +241,9 @@ export class FakeApple {
       dsInfo: { dsid: '12345678901', hsaVersion: 2 },
       hsaTrustedBrowser: trusted,
       hsaChallengeRequired: !trusted,
-      webservices: trusted || !this.completeOk ? { drivews: { url: `${this.url}/drivews` }, docws: { url: `${this.url}/docws` } } : { findme: { url: 'x' } },
+      webservices: trusted || !this.completeOk
+        ? Object.fromEntries(this.services.map((s) => [s, { url: `${this.url}/${s}`, status: 'active' }]))
+        : { findme: { url: 'x' } },
     });
     const webCookie = () => {
       const t = `v=2:t=${randomBytes(4).toString('hex')}`;
@@ -239,9 +260,21 @@ export class FakeApple {
     }
     if (key === `POST ${S}/requestWebAccessState`) return send(200, { isICDRSDisabled: false, isDeviceConsentedForPCS: true });
 
-    if (url.pathname.startsWith('/drivews/') || url.pathname.startsWith('/docws/')) {
+    if (url.pathname.startsWith('/drivews/') || url.pathname.startsWith('/docws/') || url.pathname.startsWith('/ckdatabasews/')) {
       if (!webOk) return send(401, { error: 'unauthorized' });
       if (url.searchParams.get('dsid') !== '12345678901') return send(400, { error: 'dsid' });
+    }
+    // CloudKit changes/zone: syncToken 은 몇 번째 레코드부터인지를 담는다. pageSize 개씩 준다.
+    if (key === 'POST /ckdatabasews/database/1/com.apple.reminders/production/private/changes/zone') {
+      return send(200, {
+        zones: body.zones.map((z) => {
+          const zoneID = { zoneName: z.zoneID.zoneName, ownerRecordName: '_owner', zoneType: 'REGULAR_CUSTOM_ZONE' };
+          if (z.zoneID.zoneName !== 'Reminders') return { zoneID, serverErrorCode: 'ZONE_NOT_FOUND', reason: 'Zone does not exist' };
+          const from = z.syncToken ? Number(z.syncToken.split('-')[1]) : 0;
+          const to = Math.min(from + Math.min(this.pageSize, z.resultsLimit ?? 200), this.reminders.length);
+          return { zoneID, syncToken: `tok-${to}`, moreComing: to < this.reminders.length, records: this.reminders.slice(from, to) };
+        }),
+      });
     }
     if (key === 'POST /drivews/retrieveItemDetailsInFolders') {
       return send(200, body.map(({ drivewsid }) => {

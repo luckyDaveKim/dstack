@@ -67,7 +67,7 @@ test('signIn: SRP 로 로그인하고 기기 코드로 2단계 인증, 신뢰 �
   assert.equal(session.accountCountry, 'KOR');
   assert.ok(apple.sessionTokens.has(session.sessionToken));
   assert.ok(apple.trustTokens.has(session.trustToken));
-  assert.deepEqual(session.webservices, { drivews: `${apple.url}/drivews`, docws: `${apple.url}/docws` });
+  assert.deepEqual(session.webservices, { drivews: `${apple.url}/drivews`, docws: `${apple.url}/docws`, ckdatabasews: `${apple.url}/ckdatabasews` });
   assert.ok(session.cookies.some((c) => c.name === 'X-APPLE-WEBAUTH-TOKEN'));
   assert.ok(!JSON.stringify(session).includes('"pw"'), '비밀번호는 세션에 없다');
   assert.ok(!('scnt' in session) && !('sessionId' in session), '로그인 중에만 쓰는 값은 저장하지 않는다');
@@ -91,7 +91,21 @@ test('signIn: signin/complete 가 200 이어도 accountLogin 이 신뢰하지 �
     'POST /appleauth/auth/verify/trusteddevice/securitycode',
     'GET /appleauth/auth/2sv/trust',
   ]);
-  assert.deepEqual(session.webservices, { drivews: `${apple.url}/drivews`, docws: `${apple.url}/docws` });
+  assert.deepEqual(session.webservices, { drivews: `${apple.url}/drivews`, docws: `${apple.url}/docws`, ckdatabasews: `${apple.url}/ckdatabasews` });
+});
+
+test('signIn: Drive 주소가 없는 계정도 로그인하고 있는 주소만 저장한다 (Drive 검사는 Drive 명령이 한다)', async () => {
+  use({ services: ['ckdatabasews'] });
+  const { session } = await signIn({ appleId: 'me@example.com', password: 'pw', ...script('123456') });
+  assert.deepEqual(session.webservices, { ckdatabasews: `${apple.url}/ckdatabasews` });
+});
+
+test('resume: 0.1.0 세션(drivews, docws 만)은 validate 응답으로 ckdatabasews 를 채운다', async () => {
+  use();
+  const { session } = await signIn({ appleId: 'me@example.com', password: 'pw', ...script('123456') });
+  const old = { ...session, webservices: { drivews: session.webservices.drivews, docws: session.webservices.docws } };
+  const live = await resume(old, 'icloud auth');
+  assert.equal(live.session.webservices.ckdatabasews, `${apple.url}/ckdatabasews`);
 });
 
 test('signIn: 비밀번호가 틀리면 Apple 이 m1 을 거절하고 2단계 인증을 묻지 않는다', async () => {
