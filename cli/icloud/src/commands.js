@@ -6,7 +6,7 @@ import {
   authCommand, listAccounts, loadSession, loginName, readSession, removeSession, saveSession, setDefaultAccount, storeLogin,
 } from './auth.js';
 import { Drive, isFolder } from './drive.js';
-import { Reminders, checkDue, parseRecords, selectReminders } from './reminders.js';
+import { Reminders, checkDue, nestReminders, parseRecords, selectReminders } from './reminders.js';
 import { resume, signIn } from './signin.js';
 import { runSync } from './sync.js';
 
@@ -230,17 +230,23 @@ export async function cmdReminders([sub, ...rest], opts) {
     throw new Error(`reminders lists 는 --json 만 받습니다. ${REMINDERS_USAGE}`);
   }
   checkDue(opts.due);
-  const data = parseRecords(await withReminders((rem) => rem.records()));
+  const { records, skipped } = await withReminders(async (rem) => ({ records: await rem.records(), skipped: rem.skipped }));
+  if (skipped.length) {
+    const codes = [...new Set(skipped.map((s) => s.serverErrorCode))].join(', ');
+    say(`icloud: 레코드 ${skipped.length}개를 받지 못해 뺐습니다 (${codes}).`);
+  }
+  const data = parseRecords(records);
   if (sub === 'lists') {
     if (opts.json) return json(data.lists);
     if (!data.lists.length) return out('목록 없음');
     for (const l of data.lists) out(`${l.name} (${l.open})`);
     return;
   }
-  const items = selectReminders(data, { list: opts.list, due: opts.due, all: Boolean(opts.all) });
-  const broken = items.filter((r) => r.title === null).length;
+  // 하위 항목은 부모 바로 아래에 둔다. 글자 출력은 깊이만큼 두 칸씩 들여쓴다.
+  const items = nestReminders(selectReminders(data, { list: opts.list, due: opts.due, all: Boolean(opts.all) }));
+  const broken = items.filter(({ reminder }) => reminder.title === null).length;
   if (broken) say(`icloud: 미리 알림 ${broken}개의 제목을 풀지 못했습니다.`);
-  if (opts.json) return json(items);
+  if (opts.json) return json(items.map(({ reminder }) => reminder));
   if (!items.length) return out('미리 알림 없음');
-  for (const r of items) out(reminderLine(r));
+  for (const { reminder, depth } of items) out(`${'  '.repeat(depth)}${reminderLine(reminder)}`);
 }

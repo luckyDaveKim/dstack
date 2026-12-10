@@ -61,6 +61,8 @@ export class Reminders {
     this.base = `${ck}/${DATABASE}`;
     this.params = serviceParams(session);
     this.hint = hint;
+    // records() 가 건너뛴 레코드 오류: [{ recordName, serverErrorCode }]
+    this.skipped = [];
   }
 
   // CloudKit JS 처럼 본문은 JSON 이지만 Content-Type 은 text/plain 으로 보낸다.
@@ -112,8 +114,12 @@ export class Reminders {
       if (!zone) throw new Error(`미리 알림을 읽지 못했습니다 (응답에 zones 가 없음)${ckReason(body)}`);
       if (zone.serverErrorCode) throw this.zoneError(zone);
       for (const rec of zone.records ?? []) {
-        // 레코드 하나의 오류({ recordName, serverErrorCode, reason })는 건너뛴다.
-        if (typeof rec?.recordName !== 'string' || rec.serverErrorCode) continue;
+        if (typeof rec?.recordName !== 'string') continue;
+        // 레코드 하나의 오류({ recordName, serverErrorCode, reason })는 건너뛰고 skipped 에 남긴다.
+        if (rec.serverErrorCode) {
+          this.skipped.push({ recordName: rec.recordName, serverErrorCode: rec.serverErrorCode });
+          continue;
+        }
         if (rec.deleted) byName.delete(rec.recordName);
         else byName.set(rec.recordName, rec);
       }
@@ -283,4 +289,27 @@ export function selectReminders({ lists, reminders }, { list, due, all = false, 
   return reminders
     .filter((r) => (all || !r.completed) && (!ids || ids.has(r.listId)) && dueOk(r))
     .sort((a, b) => (dueKey(a) - dueKey(b)) || (a.list ?? '').localeCompare(b.list ?? '') || (a.title ?? '').localeCompare(b.title ?? ''));
+}
+
+/**
+ * 하위 항목을 부모 바로 아래로 옮긴 차례와 깊이: [{ reminder, depth }].
+ * 부모가 items 에 없으면(끝났거나 걸러짐) 그 자리에 depth 0 으로 둔다. 형제끼리는 items 의 차례를 지킨다.
+ */
+export function nestReminders(items) {
+  const ids = new Set(items.map((r) => r.id));
+  const hasParent = (r) => r.parentId !== null && r.parentId !== r.id && ids.has(r.parentId);
+  const kids = new Map();
+  for (const r of items) if (hasParent(r)) kids.set(r.parentId, [...(kids.get(r.parentId) ?? []), r]);
+  const out = [];
+  const seen = new Set();
+  const visit = (r, depth) => {
+    if (seen.has(r.id)) return;
+    seen.add(r.id);
+    out.push({ reminder: r, depth });
+    for (const k of kids.get(r.id) ?? []) visit(k, depth + 1);
+  };
+  for (const r of items) if (!hasParent(r)) visit(r, 0);
+  // 부모끼리 서로를 가리키는 고리처럼 맨 위에서 닿지 못한 것
+  for (const r of items) visit(r, 0);
+  return out;
 }

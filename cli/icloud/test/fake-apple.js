@@ -55,7 +55,7 @@ export function defaultDrive() {
   return { root, apps: [keynote, obsidian] };
 }
 
-/** 기본 미리 알림: 목록 둘과 그룹 하나, 끝난 것 하나, 최근 삭제된 것 하나, 지운 레코드 하나. changes/zone 이 이 차례로 준다. */
+/** 기본 미리 알림: 목록 둘과 그룹 하나, 끝난 것 하나, 최근 삭제된 것 하나, 지운 레코드 하나, 하위 항목 하나. changes/zone 이 이 차례로 준다. */
 export function defaultReminders() {
   return [
     listRecord('L-TODO', '할 일'),
@@ -67,6 +67,7 @@ export function defaultReminders() {
     reminderRecord('R-TRASH', '휴지통', { list: 'L-TODO', deleted: true }),
     { recordName: 'R-GONE', deleted: true },
     reminderRecord('R-TAX', '세금', { list: 'L-TODO', due: Date.parse('2026-12-01T00:00:00Z'), allDay: true }),
+    reminderRecord('R-SKIM', '저지방', { list: 'L-SHOP', parent: 'R-MILK' }),
   ];
 }
 

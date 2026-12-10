@@ -128,18 +128,23 @@ test('reminders: 목록, 안 끝난 미리 알림, --all, --list, --due 날짜, 
   apple.requests.length = 0;
   const lists = await icloud(['reminders', 'lists']);
   assert.equal(lists.code, 0, lists.stderr);
-  assert.deepEqual(lines(lists.stdout), ['장보기 (1)', '할 일 (2)']);
+  assert.deepEqual(lines(lists.stdout), ['장보기 (2)', '할 일 (2)']);
   const zone = apple.requests.filter((q) => q.path.endsWith('/changes/zone'));
-  assert.deepEqual(zone.map((q) => q.body.zones[0].syncToken), [undefined, 'tok-3', 'tok-6'], '9개를 3개씩 세 번에 받는다');
+  assert.deepEqual(zone.map((q) => q.body.zones[0].syncToken), [undefined, 'tok-3', 'tok-6', 'tok-9'], '10개를 3개씩 네 번에 받는다');
+  assert.equal(zone[0].body.resultsLimit, 200);
   assert.equal(zone[0].headers['content-type'], 'text/plain');
   assert.deepEqual(JSON.parse((await icloud(['reminders', 'lists', '--json'])).stdout), [
-    { id: 'L-SHOP', name: '장보기', open: 1 }, { id: 'L-TODO', name: '할 일', open: 2 },
+    { id: 'L-SHOP', name: '장보기', open: 2 }, { id: 'L-TODO', name: '할 일', open: 2 },
   ]);
 
   assert.deepEqual(lines((await icloud(['reminders', 'list'])).stdout), [
     '[ ] 세금 (할 일, 2026-12-01)',
     '[ ] 우유 (장보기, 2026-12-10)',
+    '  [ ] 저지방 (장보기)',
     '[ ] !!! 보고서 (할 일, 2026-12-10 15:00, 깃발)',
+  ], '하위 항목은 부모 바로 아래에 들여쓴다');
+  assert.deepEqual(JSON.parse((await icloud(['reminders', 'list', '--json'])).stdout).map((r) => [r.id, r.parentId]), [
+    ['R-TAX', null], ['R-MILK', null], ['R-SKIM', 'R-MILK'], ['R-REPORT', null],
   ]);
   assert.deepEqual(lines((await icloud(['reminders', 'list', '--all', '--list', '할 일'])).stdout), [
     '[ ] 세금 (할 일, 2026-12-01)',

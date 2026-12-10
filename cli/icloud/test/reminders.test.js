@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionExpired } from '../src/auth.js';
 import { reminderLine } from '../src/commands.js';
-import { Reminders, docText, parseDue, parseRecords, priorityName, selectReminders } from '../src/reminders.js';
+import { Reminders, docText, nestReminders, parseDue, parseRecords, priorityName, selectReminders } from '../src/reminders.js';
 import { titleDocument } from './proto.js';
 import { listRecord, reminderRecord } from './reminder-records.js';
 
@@ -55,8 +55,10 @@ test('records: records 안의 레코드 오류는 건너뛰고 앞서 받은 것
     zone({ syncToken: 't1', moreComing: true, records: [reminderRecord('R1', 'a')] }),
     zone({ syncToken: 't2', moreComing: null, records: [{ recordName: 'R1', serverErrorCode: 'NOT_FOUND', reason: 'x' }] }),
   );
-  const records = await new Reminders(http, SESSION, 'icloud auth').records();
+  const rem = new Reminders(http, SESSION, 'icloud auth');
+  const records = await rem.records();
   assert.deepEqual(records.map((r) => docText(r, 'TitleDocument')), ['a']);
+  assert.deepEqual(rem.skipped, [{ recordName: 'R1', serverErrorCode: 'NOT_FOUND' }]);
 });
 
 test('records: moreComing 인데 syncToken 이 그대로면 멈춘다', async () => {
@@ -171,6 +173,14 @@ test('selectReminders: 시각 기한은 로컬 날짜로 본다 (2026-12-10T16:0
   const data = parseRecords([listRecord('L1', 'a'), reminderRecord('R1', 'late', { list: 'L1', due: Date.parse('2026-12-10T16:00:00Z'), timeZone: 'UTC' })]);
   assert.deepEqual(selectReminders(data, { now: NOW, due: '2026-12-11' }).map((r) => r.id), ['R1']);
   assert.deepEqual(selectReminders(data, { now: NOW, due: 'today' }), []);
+});
+
+test('nestReminders: 하위 항목은 부모 바로 아래에 깊이 1로, 부모가 없으면 제자리에 깊이 0, 고리도 모두 한 번씩', () => {
+  const r = (id, parentId = null) => ({ id, parentId });
+  const view = (items) => nestReminders(items).map(({ reminder, depth }) => `${depth}${reminder.id}`);
+  assert.deepEqual(view([r('A'), r('B'), r('a1', 'A'), r('b1', 'B'), r('a2', 'A')]), ['0A', '1a1', '1a2', '0B', '1b1']);
+  assert.deepEqual(view([r('x1', 'X'), r('A')]), ['0x1', '0A'], '부모가 걸러졌으면 제자리');
+  assert.deepEqual(view([r('P', 'Q'), r('Q', 'P'), r('S', 'S')]), ['0S', '0P', '1Q'], '고리는 맨 위에서 닿는 것 뒤에');
 });
 
 test('reminderLine: [ ] 우선순위 제목 (목록, 기한, 깃발), 끝난 것은 [x], 시각은 로컬', () => {
