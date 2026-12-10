@@ -1,10 +1,12 @@
 {
   "name": "@dstack-cli/icloud",
-  "version": "0.1.0",
-  "description": "iCloud Drive를 터미널에서 읽고 폴더를 로컬로 미러링하는 CLI (읽기 전용)",
+  "version": "0.2.0",
+  "description": "iCloud Drive를 터미널에서 읽고 폴더를 로컬로 미러링하고, 미리 알림을 읽는 CLI (읽기 전용)",
   "keywords": [
     "icloud",
     "icloud-drive",
+    "reminders",
+    "cloudkit",
     "obsidian",
     "sync",
     "cli"
