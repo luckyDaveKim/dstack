@@ -58,14 +58,16 @@ export function parseInternalDate(s) {
 
 /**
  * 버퍼 맨 앞에서 응답 하나를 떼어 낸다. 줄 끝의 {n} 은 뒤따르는 n바이트 literal 이다.
- * 돌려주는 값: { chunks: [문자열, Buffer, 문자열, ...], rest } 또는 아직 다 오지 않았으면 null.
+ * 돌려주는 값: { chunks: [문자열, Buffer, 문자열, ...], rest }.
+ * 아직 다 오지 않았으면 { need }: 버퍼가 need 바이트가 되기 전에는 다시 읽어도 소용없다.
+ * 줄 끝(\r\n)을 기다릴 때는 { need: 지금 길이 + 1, line: true } 로, 새로 온 조각에 \n 이 있어야 한다.
  */
 export function takeResponse(buf) {
   const chunks = [];
   let pos = 0;
   for (;;) {
     const eol = buf.indexOf('\r\n', pos);
-    if (eol < 0) return null;
+    if (eol < 0) return { need: buf.length + 1, line: true };
     const line = buf.subarray(pos, eol).toString('utf8');
     const m = line.match(/\{(\d+)\+?\}$/);
     if (!m) {
@@ -74,7 +76,7 @@ export function takeResponse(buf) {
     }
     const size = Number(m[1]);
     const start = eol + 2;
-    if (buf.length < start + size) return null;
+    if (buf.length < start + size) return { need: start + size };
     chunks.push(line.slice(0, -m[0].length));
     chunks.push(Buffer.from(buf.subarray(start, start + size)));
     pos = start + size;
@@ -156,7 +158,12 @@ export function fetchItems(tokens) {
 export class Imap {
   constructor(socket) {
     this.socket = socket;
-    this.buf = Buffer.alloc(0);
+    // 받았지만 아직 응답 하나가 되지 않은 조각. 큰 literal 을 조각마다 이어 붙이면 복사가 제곱으로 늘어서,
+    // takeResponse 가 알려 준 길이(need)가 찰 때까지 모아만 둔다.
+    this.pending = [];
+    this.pendingLength = 0;
+    this.need = 0;
+    this.needLine = false;
     this.seq = 0;
     this.current = null; // 지금 응답을 기다리는 명령
     this.closed = false;
@@ -182,11 +189,21 @@ export class Imap {
   }
 
   onData(data) {
-    this.buf = Buffer.concat([this.buf, data]);
+    this.pending.push(data);
+    this.pendingLength += data.length;
+    if (this.pendingLength < this.need) return;
+    if (this.needLine && !data.includes(10)) return; // \n 이 없으면 \r\n 도 생기지 않는다.
+    let buf = this.pending.length === 1 ? this.pending[0] : Buffer.concat(this.pending, this.pendingLength);
     for (;;) {
-      const r = takeResponse(this.buf);
-      if (!r) return;
-      this.buf = r.rest;
+      const r = takeResponse(buf);
+      if (r.need) {
+        this.pending = buf.length ? [buf] : [];
+        this.pendingLength = buf.length;
+        this.need = r.need;
+        this.needLine = Boolean(r.line);
+        return;
+      }
+      buf = r.rest;
       this.onResponse(r.chunks);
     }
   }

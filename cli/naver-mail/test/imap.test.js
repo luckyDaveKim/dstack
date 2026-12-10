@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import {
   assertPeek, assertReadOnly, decodeMailbox, encodeMailbox, fetchItems, Imap, str, takeResponse, tokenize,
 } from '../src/imap.js';
@@ -23,7 +24,9 @@ test('takeResponse: literal 을 Buffer 로 떼고, 덜 온 응답은 기다린�
     body,
     Buffer.from(')\r\nA1 OK done\r\n'),
   ]);
-  assert.equal(takeResponse(wire.subarray(0, 40)), null);
+  assert.deepEqual(takeResponse(wire.subarray(0, 40)), { need: 41, line: true });
+  const head = wire.indexOf('\r\n') + 2;
+  assert.deepEqual(takeResponse(wire.subarray(0, head + 3)), { need: head + body.length });
   const r = takeResponse(wire);
   assert.equal(r.chunks.length, 3);
   assert.deepEqual(r.chunks[1], body);
@@ -32,6 +35,70 @@ test('takeResponse: literal 을 Buffer 로 떼고, 덜 온 응답은 기다린�
   const items = fetchItems(tokenize(r.chunks));
   assert.equal(items.UID, '7');
   assert.deepEqual(items['BODY[HEADER.FIELDS (SUBJECT)]'], body);
+});
+
+// 서버가 보낸 바이트를 size 바이트씩 잘라 넘기는 소켓
+class SplitSocket extends EventEmitter {
+  constructor(server, size) {
+    super();
+    this.server = server;
+    server.on('data', (d) => {
+      for (let i = 0; i < d.length; i += size) this.emit('data', d.subarray(i, i + size));
+    });
+  }
+
+  write(x) {
+    this.server.write(x);
+  }
+
+  end() {
+    this.server.end();
+  }
+}
+
+async function fetchAll(socket) {
+  const client = new Imap(socket);
+  await client.greeting;
+  await client.login('me', 'pw');
+  await client.examine('INBOX');
+  const items = await client.fetch([1, 2, 3], 'UID FLAGS INTERNALDATE BODY.PEEK[]');
+  await client.logout();
+  return items;
+}
+
+test('Imap: 응답을 1바이트씩 받아도 같게 읽고, 받은 바이트를 여러 번 이어 붙이지 않는다', async () => {
+  const big = 'x'.repeat(76) + '\r\n';
+  const messages = {
+    INBOX: [
+      { uid: 1, flags: [], internal: '01-Dec-2026 14:30:00 +0900', raw: `Subject: big\r\n\r\n${big.repeat(400)}` },
+      { uid: 2, flags: ['\\Seen'], internal: '02-Dec-2026 14:30:00 +0900', raw: 'Subject: =?UTF-8?B?7ZWc6riA?=\r\n\r\n한글\r\n' },
+    ],
+  };
+  const whole = await fetchAll(new FakeServer({ messages }));
+
+  let received = 0;
+  let copied = 0;
+  const concat = Buffer.concat;
+  Buffer.concat = (list, length) => {
+    const out = concat(list, length);
+    copied += out.length;
+    return out;
+  };
+  let split;
+  try {
+    const server = new FakeServer({ messages });
+    server.on('data', (d) => {
+      received += d.length;
+    });
+    split = await fetchAll(new SplitSocket(server, 1));
+  } finally {
+    Buffer.concat = concat;
+  }
+  assert.deepEqual(split, whole);
+  assert.equal(whole.length, 2);
+  assert.equal(whole[0]['BODY[]'].length, Buffer.byteLength(messages.INBOX[0].raw));
+  // 예전에는 조각마다 쌓인 버퍼 전체를 복사해 받은 바이트의 수백 배를 복사했다.
+  assert.ok(copied < received * 3, `copied ${copied}, received ${received}`);
 });
 
 test('tokenize: 괄호, quoted, NIL', () => {
