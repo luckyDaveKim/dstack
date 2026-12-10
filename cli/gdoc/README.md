@@ -297,6 +297,10 @@ npm install -g @dstack-cli/gdoc@latest
 
 `XDG_CONFIG_HOME`이 있으면 그 아래 `gdoc/`를 씁니다. `gdoc auth --logout`은 그 계정의 토큰만 지웁니다.
 
+## 개인정보
+
+받는 권한과 데이터 처리는 [개인정보처리방침](../../PRIVACY.md)에 있습니다.
+
 ## 개발
 
 ```sh

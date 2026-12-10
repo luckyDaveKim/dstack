@@ -215,6 +215,10 @@ export GCAL_AUTO_UPDATE=1
 
 `XDG_CONFIG_HOME`이 있으면 그 아래 `gcal/`을 씁니다. `gcal auth --logout`은 그 계정의 토큰만 지웁니다.
 
+## 개인정보
+
+받는 권한과 데이터 처리는 [개인정보처리방침](../../PRIVACY.md)에 있습니다.
+
 ## 개발
 
 ```sh

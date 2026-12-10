@@ -15,6 +15,8 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 | [naver-mail](naver-mail/) | `@dstack-cli/naver-mail` | 네이버 메일을 터미널에서 읽기 (IMAP, 읽기 전용) |
 | [icloud](icloud/) | `@dstack-cli/icloud` | iCloud Drive를 터미널에서 읽고 폴더를 로컬로 미러링 (Obsidian 볼트 등, 읽기 전용) |
 
+Google CLI(gcal, gtask, gmail, gsheet, gdoc, gdrive)가 요청하는 권한과 데이터 처리는 [개인정보처리방침](../PRIVACY.md)에 있습니다.
+
 ## 계정 이름과 기본 계정
 
 모든 CLI가 계정을 여럿 둘 수 있고 같은 규칙을 씁니다 (Google CLI는 gtask 0.4.0, gcal 0.6.0, gmail 0.6.0, gsheet, gdoc, gdrive 0.2.0부터, naver-mail은 0.4.0부터, icloud는 0.1.0부터). `--replace`와 `--no-browser`, `--port`는 Google CLI만 받습니다 (gtask 0.5.0, gcal 0.7.0, gmail 0.7.0, gsheet, gdoc, gdrive 0.3.0부터).
