@@ -5,14 +5,19 @@ import * as imap from './imap.js';
 import {
   getCredentials, listAccounts, loginName, removeCredentials, saveCredentials, setDefaultAccount,
 } from './auth.js';
-import { bodyText, formatAddress, parseHeaders, parseMessage, splitMessage, summarize } from './mime.js';
+import {
+  bodyText, formatAddress, messageFromParts, parseHeaders, parseMessage, planParts, splitMessage, summarize,
+} from './mime.js';
 import { parseSince } from './since.js';
 
 const DEFAULT_MAILBOX = () => process.env.NAVER_MAIL_MAILBOX || 'INBOX';
 const DEFAULT_LIMIT = 20;
 const HEADER_FIELDS = 'FROM TO CC SUBJECT DATE MESSAGE-ID';
 const HEADER_ITEMS = `UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (${HEADER_FIELDS})]`;
+// 원문 전체. 첨부 바이트가 필요한 attachment 만 쓴다.
 const FULL_ITEMS = 'UID FLAGS INTERNALDATE BODY.PEEK[]';
+// list --body, show: 구조와 머리를 먼저 받고, 본문 파트만 따로 받는다.
+const STRUCTURE_ITEMS = 'UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER]';
 
 // -m all 은 gmail 의 -l all 처럼 스팸, 휴지통을 뺀 모든 메일함이다.
 export const isAllMailbox = (name) => String(name ?? '').toLowerCase() === 'all';
@@ -73,11 +78,13 @@ export function parseMailId(input) {
 /**
  * FETCH 결과 하나 → 메일 요약. full 이면 원문(BODY[])에서 본문과 첨부도 꺼낸다.
  * keepData 면 첨부마다 바이트(data)도 남긴다.
+ * parts 를 주면 원문 대신 그 본문과 첨부(messageFromParts 결과)를 쓰고, 머리는 BODY[HEADER] 에서 읽는다.
  */
-export function toMail(items, mailbox, { full = false, uidValidity, keepData = false } = {}) {
+export function toMail(items, mailbox, { full = false, uidValidity, keepData = false, parts } = {}) {
   const flags = (items.FLAGS ?? []).map(String);
-  const raw = literalOf(items, full ? 'BODY[]' : 'BODY[HEADER');
-  const parsed = full ? parseMessage(raw, { keepData }) : { headers: parseHeaders(splitMessage(raw).head) };
+  let parsed;
+  if (full && !parts) parsed = parseMessage(literalOf(items, 'BODY[]'), { keepData });
+  else parsed = { headers: parseHeaders(splitMessage(literalOf(items, 'BODY[HEADER')).head), ...parts };
   const s = summarize(parsed.headers);
   const internal = imap.parseInternalDate(items.INTERNALDATE);
   const mail = {
@@ -91,7 +98,7 @@ export function toMail(items, mailbox, { full = false, uidValidity, keepData = f
     flags,
     received: internal,
   };
-  if (full) {
+  if (full || parts) {
     mail.text = bodyText(parsed);
     mail.html = parsed.html || undefined;
     mail.attachments = parsed.attachments;
@@ -166,6 +173,45 @@ export function messageLines(m) {
   if (m.attachments?.length) lines.push(`첨부: ${m.attachments.map((a) => `${a.name} (${sizeText(a.size)})`).join(', ')}`);
   if (m.text) lines.push('', m.text);
   return lines;
+}
+
+/**
+ * 메일 여러 통을 본문까지 받는다. BODYSTRUCTURE 로 text/plain, text/html 파트만 골라 받으므로 첨부는 받지 않는다.
+ * 받을 파트 번호가 같은 메일끼리 묶어 한 번에 받는다. 구조를 읽지 못한 메일은 원문 전체를 받는다.
+ */
+async function fetchBodies(c, uids, mailbox, uidValidity) {
+  const heads = [];
+  const noStructure = [];
+  for (const items of await c.fetch(uids, STRUCTURE_ITEMS)) {
+    const tree = imap.parseBodyStructure(items.BODYSTRUCTURE);
+    if (tree) heads.push({ items, plan: planParts(tree) });
+    else noStructure.push(Number(items.UID));
+  }
+  const whole = (await c.fetch(noStructure, FULL_ITEMS)).map((it) => toMail(it, mailbox, { full: true, uidValidity }));
+  const groups = new Map();
+  for (const h of heads) {
+    if (!h.plan.texts.length) continue;
+    const key = h.plan.texts.map((t) => `BODY.PEEK[${t.section}]`).join(' ');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(h);
+  }
+  const bodies = new Map(); // uid → Map(section → Buffer)
+  for (const [key, list] of groups) {
+    for (const it of await c.fetch(list.map((h) => Number(h.items.UID)), `UID ${key}`)) {
+      const parts = new Map();
+      for (const [k, v] of Object.entries(it)) {
+        const m = k.match(/^BODY\[([^\]]+)\]$/);
+        if (m && Buffer.isBuffer(v)) parts.set(m[1], v);
+        else if (m && typeof v === 'string') parts.set(m[1], Buffer.from(v, 'utf8'));
+      }
+      bodies.set(Number(it.UID), parts);
+    }
+  }
+  const mails = heads.map(({ items, plan }) => toMail(items, mailbox, {
+    uidValidity,
+    parts: messageFromParts(plan, bodies.get(Number(items.UID)) ?? new Map()),
+  }));
+  return [...mails, ...whole];
 }
 
 // ---------- 접속 ----------
@@ -289,13 +335,12 @@ export async function cmdList(pos, opts) {
   const since = opts.since ? parseSince(opts.since) : undefined;
   const mailbox = opts.mailbox || DEFAULT_MAILBOX();
   const all = isAllMailbox(mailbox);
-  const items = opts.body ? FULL_ITEMS : HEADER_ITEMS;
   const mails = await session(async (c) => {
-    if (all) return listAllMailboxes(c, { query: opts.query, since, limit, items, full: opts.body });
+    if (all) return listAllMailboxes(c, { query: opts.query, since, limit, body: opts.body });
     const { uidValidity } = await c.examine(mailbox);
     const uids = (await recentUids(c, { query: opts.query, since, limit })).map((x) => x.uid);
-    const fetched = await c.fetch(uids, items);
-    return fetched.map((it) => toMail(it, mailbox, { full: opts.body, uidValidity })).sort((a, b) => b.uid - a.uid);
+    const fetched = await fetchList(c, uids, mailbox, uidValidity, opts.body);
+    return fetched.sort((a, b) => b.uid - a.uid);
   });
   if (opts.raw) return json(mails.map(rawMessage), opts);
   if (opts.json) return json(mails, opts, opts.body ? slimMessage : slimMail);
@@ -324,10 +369,16 @@ async function recentUids(c, { query, since, limit, dated = false }) {
   return uids.map((uid) => ({ uid, received: received.get(uid) }));
 }
 
+// list 의 메일 받기: --body 면 본문 파트까지, 아니면 머리만.
+async function fetchList(c, uids, mailbox, uidValidity, body) {
+  if (body) return fetchBodies(c, uids, mailbox, uidValidity);
+  return (await c.fetch(uids, HEADER_ITEMS)).map((it) => toMail(it, mailbox, { uidValidity }));
+}
+
 const newestFirst = (a, b) => (b.received?.getTime() ?? 0) - (a.received?.getTime() ?? 0);
 
 // -m all: 메일함마다 최근 메일을 limit 통까지 고르고, 모두 합쳐 받은 시각 최신순으로 limit 통.
-async function listAllMailboxes(c, { query, since, limit, items, full }) {
+async function listAllMailboxes(c, { query, since, limit, body }) {
   const boxes = allMailboxes(await c.listMailboxes());
   const found = [];
   for (const box of boxes) {
@@ -340,7 +391,7 @@ async function listAllMailboxes(c, { query, since, limit, items, full }) {
     const uids = picked.filter((x) => x.box === box).map((x) => x.uid);
     if (!uids.length) continue;
     const { uidValidity } = await c.examine(box);
-    for (const it of await c.fetch(uids, items)) mails.push(toMail(it, box, { full, uidValidity }));
+    mails.push(...(await fetchList(c, uids, box, uidValidity, body)));
   }
   return mails.sort(newestFirst);
 }
@@ -352,8 +403,11 @@ export async function cmdShow([input], opts) {
   for (const line of messageLines(mail)) out(line);
 }
 
-/** show, attachment 가 쓰는 메일 한 통 찾기. uid 나 id 를 받고, -m all 이면 id 로 메일함을 찾는다. */
-async function fetchMail(command, input, opts, { keepData = false } = {}) {
+/**
+ * show, attachment 가 쓰는 메일 한 통 찾기. uid 나 id 를 받고, -m all 이면 id 로 메일함을 찾는다.
+ * raw 면 원문 전체를 받아 첨부를 정확히 풀고(attachment), 아니면 본문 파트만 받는다(show).
+ */
+async function fetchMail(command, input, opts, { raw = false, keepData = false } = {}) {
   const want = parseMailId(input);
   if (!want) throw new Error(`사용법: naver-mail ${command} <uid> [-m <메일함>] (uid는 list --ids 로, <UIDVALIDITY>-<UID> 모양 id는 list --json 으로 확인)`);
   const mailbox = opts.mailbox || DEFAULT_MAILBOX();
@@ -364,7 +418,8 @@ async function fetchMail(command, input, opts, { keepData = false } = {}) {
     );
   }
   const [mail] = await session(async (c) => {
-    if (isAllMailbox(mailbox)) return findInAllMailboxes(c, want, keepData);
+    const fetchOne = (box, uidValidity) => fetchFull(c, want.uid, box, uidValidity, { raw, keepData });
+    if (isAllMailbox(mailbox)) return findInAllMailboxes(c, want, fetchOne);
     const { uidValidity } = await c.examine(mailbox);
     if (want.uidValidity && uidValidity && want.uidValidity !== uidValidity) {
       throw new Error(
@@ -372,23 +427,27 @@ async function fetchMail(command, input, opts, { keepData = false } = {}) {
         '다른 메일함의 메일이면 -m 을 주세요. 같은 메일함이면 서버가 uid를 다시 매긴 것이니 list 로 id를 다시 확인하세요.',
       );
     }
-    const items = await c.fetch([want.uid], FULL_ITEMS);
-    return items
-      .filter((it) => Number(it.UID) === want.uid)
-      .map((it) => toMail(it, mailbox, { full: true, uidValidity, keepData }));
+    return fetchOne(mailbox, uidValidity);
   });
   if (!mail) throw new Error(`메일을 찾지 못했습니다: ${input} (메일함 ${mailbox}). uid는 메일함마다 다르니 -m 을 확인하세요.`);
   return mail;
 }
 
+// 열어 둔 메일함에서 uid 메일 한 통. 없으면 빈 배열.
+async function fetchFull(c, uid, mailbox, uidValidity, { raw, keepData }) {
+  const mails = raw
+    ? (await c.fetch([uid], FULL_ITEMS)).map((it) => toMail(it, mailbox, { full: true, uidValidity, keepData }))
+    : await fetchBodies(c, [uid], mailbox, uidValidity);
+  return mails.filter((m) => m.uid === uid);
+}
+
 // show <id> -m all: UIDVALIDITY 가 id 와 같은 메일함에서 찾는다.
-async function findInAllMailboxes(c, want, keepData) {
+async function findInAllMailboxes(c, want, fetchOne) {
   for (const box of allMailboxes(await c.listMailboxes())) {
     const { uidValidity } = await c.examine(box);
     if (uidValidity !== want.uidValidity) continue;
-    const items = await c.fetch([want.uid], FULL_ITEMS);
-    const hit = items.find((it) => Number(it.UID) === want.uid);
-    if (hit) return [toMail(hit, box, { full: true, uidValidity, keepData })];
+    const hit = await fetchOne(box, uidValidity);
+    if (hit.length) return hit;
   }
   return [];
 }
@@ -423,7 +482,7 @@ const attachmentInfo = ({ name, size, type }) => ({ name, size, type });
  * 저장만 한다: 이미 있는 파일은 덮어쓰지 않고, 파일을 열거나 실행하지 않는다.
  */
 export async function cmdAttachment([input], opts) {
-  const mail = await fetchMail('attachment', input, opts, { keepData: opts.name !== undefined });
+  const mail = await fetchMail('attachment', input, opts, { raw: true, keepData: opts.name !== undefined });
   const list = mail.attachments ?? [];
   if (opts.name === undefined) {
     if (opts.json) return json(list.map(attachmentInfo), opts);

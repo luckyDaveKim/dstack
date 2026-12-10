@@ -108,7 +108,7 @@ IMAP `SEARCH SINCE`는 날짜 단위라 하루 넉넉히 찾은 뒤, 서버가 �
 - 첨부 이름은 보낸 사람이 정한 값이라 그대로 쓰지 않습니다. `/`, `\` 앞의 경로, 제어 문자, 앞의 점(`.`)을 버립니다. 예: `../../a.sh`는 `a.sh`, `/etc/.bashrc`는 `bashrc`. 남는 글자가 없으면 `attachment`입니다. 그래서 `-o` 폴더 밖에는 쓰지 않습니다.
 - 같은 이름의 파일(링크 포함)이 있으면 덮어쓰지 않고 오류로 멈춥니다. 다른 `-o`를 주거나 있던 파일을 옮긴 뒤 다시 실행합니다.
 - 저장만 합니다. 파일을 열거나 실행하지 않고, 실행 권한도 주지 않습니다.
-- 메일은 `show`처럼 `BODY.PEEK[]`로 읽어서 읽음 표시가 바뀌지 않습니다.
+- 메일은 원문 전체를 `BODY.PEEK[]`로 읽어서 읽음 표시가 바뀌지 않습니다. 크기는 푼 바이트 수라 정확합니다.
 - `--json`: 목록은 `[{ name, size, type }]`, 저장은 `{ name, size, type, path }`. `size`는 바이트입니다.
 
 ### 메일 id
@@ -134,6 +134,8 @@ IMAP `SEARCH SINCE`는 날짜 단위라 하루 넉넉히 찾은 뒤, 서버가 �
 
 `show`는 첫 줄에 날짜와 요약, 그 아래 보낸 사람, 받는 사람, 참조, 첨부, 빈 줄, 본문을 찍습니다. 본문은 `text/plain` 부분이 있으면 그것, 없으면 HTML을 글자로 바꿔 찍습니다. 첨부 파일은 이름과 크기만 보여 줍니다. 내려받으려면 `attachment`를 씁니다.
 
+`show`와 `list --body`는 메일 구조(`BODYSTRUCTURE`)를 먼저 읽고 본문 부분만 받습니다. 첨부는 받지 않으므로, base64로 온 첨부의 크기는 받은 크기에 3/4를 곱한 어림값입니다(실제보다 2~3% 크게 나옵니다). 정확한 크기는 `attachment`가 보여 줍니다.
+
 ```
 2026-12-01 14:30 홍길동: 회의 자료 안읽음 #1234
 보낸 사람: 홍길동 <hong@naver.com>
@@ -147,7 +149,7 @@ IMAP `SEARCH SINCE`는 날짜 단위라 하루 넉넉히 찾은 뒤, 서버가 �
 `--json`을 붙이면 JSON 한 줄로 찍습니다.
 
 - `list`: `id`, `uid`, `date`(RFC3339), `from`(`이름 <주소>`), `subject`, `unread`, `mailbox`, `box`
-- `list --body`, `show`: 위 필드에 `to`, `cc`, `text`(본문), `attachments`(`name`, `size`)
+- `list --body`, `show`: 위 필드에 `to`, `cc`, `text`(본문), `attachments`(`name`, `size`). `size`는 어림값일 수 있습니다(위 `show` 설명)
 - `mailboxes`: `name`
 - `attachment`: [첨부 내려받기](#첨부-내려받기-attachment)
 - `unread`는 안 읽은 메일에만 `true`로 붙습니다.

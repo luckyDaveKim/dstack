@@ -118,6 +118,14 @@ export function parseParams(s = '') {
     if (v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1).replace(/\\(.)/g, '$1');
     raw[k] = v;
   }
+  return { value, params: decodeParams(raw) };
+}
+
+/**
+ * 따옴표를 벗긴 파라미터 { 소문자 키: 값 } 을 푼다: =?..?= (RFC 2047) 와 name*0*=, name*= (RFC 2231).
+ * IMAP BODYSTRUCTURE 의 파라미터도 이 모양이라 같이 쓴다.
+ */
+export function decodeParams(raw) {
   const params = {};
   const extended = {};
   for (const [k, v] of Object.entries(raw)) {
@@ -141,7 +149,7 @@ export function parseParams(s = '') {
     }
     params[k] = decodeBytes(Buffer.concat(bytes), charset || 'utf-8');
   }
-  return { value, params };
+  return params;
 }
 
 function decodeTransfer(body, encoding = '') {
@@ -233,6 +241,57 @@ export function parseMessage(buf, { keepData = false } = {}) {
     }
   };
   walk(buf, true);
+  result.text = result.text.replace(/\r\n/g, '\n').trimEnd();
+  return result;
+}
+
+// base64 는 4글자가 3바이트라 크기를 3/4 로 어림한다 (줄바꿈만큼 조금 크게 나온다). 다른 인코딩은 받은 그대로.
+const estimateSize = (size, encoding) => (encoding === 'base64' ? Math.floor((size * 3) / 4) : size);
+
+/**
+ * 파트 트리(imap.parseBodyStructure) → 원문 없이 정할 수 있는 것.
+ * { texts: [{ section, kind: 'text' | 'html', encoding, charset }], attachments: [{ name, type, size }] }
+ * 무엇을 본문, 첨부로 볼지는 parseMessage 와 같다. 첨부 size 는 받기 전 크기라 base64 면 어림값이다.
+ */
+export function planParts(tree) {
+  const plan = { texts: [], attachments: [] };
+  const walk = (node, isTop) => {
+    if (!node) return;
+    if (node.children) {
+      for (const child of node.children) walk(child, false);
+      return;
+    }
+    const params = decodeParams(node.params);
+    const disp = { value: node.disposition.value, params: decodeParams(node.disposition.params) };
+    const name = disp.params.filename || params.name;
+    const inline = disp.value !== 'attachment' && !name;
+    if (inline && (node.type === 'text/plain' || node.type === 'text/html')) {
+      // 서버는 charset 이 없는 파트를 US-ASCII 라고 알려 준다. 그러면 parseMessage 처럼 UTF-8, EUC-KR 로 짐작한다.
+      const charset = /^us-ascii$/i.test(params.charset ?? '') ? undefined : params.charset;
+      plan.texts.push({ section: node.section, kind: node.type === 'text/plain' ? 'text' : 'html', encoding: node.encoding, charset });
+    } else if (!isTop || name || disp.value === 'attachment') {
+      plan.attachments.push({
+        name: name || (node.type === 'message/rfc822' ? '(첨부 메일).eml' : '(이름 없음)'),
+        type: node.type,
+        size: estimateSize(node.size, node.encoding),
+      });
+    }
+  };
+  walk(tree, true);
+  return plan;
+}
+
+/**
+ * planParts 결과와 받은 파트 바이트(section → Buffer) → parseMessage 와 같은 모양의 { text, html, attachments }.
+ */
+export function messageFromParts(plan, bodies) {
+  const result = { text: '', html: '', attachments: plan.attachments };
+  for (const t of plan.texts) {
+    const body = bodies.get(t.section) ?? Buffer.alloc(0);
+    const s = decodeBytes(decodeTransfer(body, t.encoding), t.charset);
+    if (t.kind === 'text') result.text += (result.text ? '\n\n' : '') + s;
+    else result.html += s;
+  }
   result.text = result.text.replace(/\r\n/g, '\n').trimEnd();
   return result;
 }

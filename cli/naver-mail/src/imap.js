@@ -153,6 +153,53 @@ export function fetchItems(tokens) {
   return items;
 }
 
+// ("CHARSET" "utf-8" "NAME" "a.txt") → { charset: 'utf-8', name: 'a.txt' }. 키는 소문자, 값은 아직 decodeWords 전이다.
+const paramPairs = (list) => {
+  const params = {};
+  if (!Array.isArray(list)) return params;
+  for (let i = 0; i + 1 < list.length; i += 2) params[asText(list[i]).toLowerCase()] = asText(list[i + 1]);
+  return params;
+};
+
+// ("ATTACHMENT" ("FILENAME" "a.pdf")) → { value: 'attachment', params: { filename: 'a.pdf' } }
+const dispositionOf = (v) =>
+  (Array.isArray(v) && typeof v[0] === 'string'
+    ? { value: v[0].toLowerCase(), params: paramPairs(v[1]) }
+    : { value: '', params: {} });
+
+/**
+ * BODYSTRUCTURE 토큰(RFC 3501 7.4.2) → 파트 트리.
+ * { type: 'text/plain', params, disposition, encoding, size, section, children }
+ * section 은 BODY.PEEK[...] 에 넣을 파트 번호("1", "2.1")다. multipart 가 아닌 메일 자체는 'TEXT'.
+ * multipart 는 children 만 있고, message/rfc822 는 안을 열지 않고 한 덩어리로 본다.
+ */
+export function parseBodyStructure(node, section = '') {
+  if (!Array.isArray(node)) return null;
+  if (Array.isArray(node[0])) {
+    const children = [];
+    let i = 0;
+    for (; Array.isArray(node[i]); i++) children.push(parseBodyStructure(node[i], section ? `${section}.${i + 1}` : String(i + 1)));
+    return {
+      type: `multipart/${asText(node[i]).toLowerCase()}`,
+      params: paramPairs(node[i + 1]),
+      disposition: dispositionOf(node[i + 2]),
+      section: section || 'TEXT',
+      children,
+    };
+  }
+  const type = `${asText(node[0])}/${asText(node[1])}`.toLowerCase();
+  // 기본 칸 7개 뒤에 text 는 줄 수, message/rfc822 는 envelope, 안 메일 구조, 줄 수가 오고, 그다음이 MD5, disposition 이다.
+  const ext = type === 'message/rfc822' ? 10 : type.startsWith('text/') ? 8 : 7;
+  return {
+    type,
+    params: paramPairs(node[2]),
+    disposition: dispositionOf(node[ext + 1]),
+    encoding: asText(node[5]).toLowerCase(),
+    size: Number(asText(node[6])) || 0,
+    section: section || 'TEXT',
+  };
+}
+
 // ---------- 클라이언트 ----------
 
 export class Imap {

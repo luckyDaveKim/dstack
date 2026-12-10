@@ -88,7 +88,11 @@ test('show: 머리와 본문', async () => {
     '안녕하세요.',
     '자료 보냅니다.',
   ]);
-  assert.ok(sent().some((s) => s === 'UID FETCH 3 (UID FLAGS INTERNALDATE BODY.PEEK[])'));
+  // 머리와 BODYSTRUCTURE 를 먼저 읽고, 본문 파트만 따로 읽는다. 원문 전체(BODY.PEEK[])는 읽지 않는다.
+  assert.deepEqual(sent().filter((s) => s.startsWith('UID FETCH')), [
+    'UID FETCH 3 (UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER])',
+    'UID FETCH 3 (UID BODY.PEEK[TEXT])',
+  ]);
   assert.deepEqual((await run(c.cmdShow, ['2'], {})).slice(-2), ['Hello', 'world']);
 });
 
@@ -109,6 +113,16 @@ test('show --json, --raw', async () => {
   const raw = JSON.parse((await run(c.cmdShow, ['2'], { json: true, raw: true })).join('\n'));
   assert.equal(raw.html, '<p>Hello<br>world</p>\r\n');
   assert.equal(raw.headers.subject, 'Weekly news');
+});
+
+test('show: 서버가 BODYSTRUCTURE 를 주지 않으면 원문 전체를 읽는다', async () => {
+  serverOptions = { structure: false };
+  try {
+    assert.deepEqual((await run(c.cmdShow, ['3'], {})).slice(-2), ['안녕하세요.', '자료 보냅니다.']);
+    assert.ok(sent().includes('UID FETCH 3 (UID FLAGS INTERNALDATE BODY.PEEK[])'), sent().join('\n'));
+  } finally {
+    serverOptions = {};
+  }
 });
 
 test('show: 없는 uid, 잘못된 uid', async () => {
@@ -147,7 +161,10 @@ test('list --since --body --json: 다른 프로그램이 모을 모양 (show --j
   const [line] = await run(c.cmdList, [], { since: '2026-11-30T00:00:00Z', body: true, json: true });
   const rows = JSON.parse(line);
   const cmds = sent();
-  assert.ok(cmds.includes('UID FETCH 2,3 (UID FLAGS INTERNALDATE BODY.PEEK[])'), cmds.join('\n'));
+  assert.ok(cmds.includes('UID FETCH 2,3 (UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER])'), cmds.join('\n'));
+  // 둘 다 multipart 가 아니라 본문 section 이 TEXT 로 같아서 한 번에 읽는다.
+  assert.ok(cmds.includes('UID FETCH 2,3 (UID BODY.PEEK[TEXT])'), cmds.join('\n'));
+  assert.ok(!cmds.some((s) => s.includes('BODY.PEEK[]')), cmds.join('\n'));
   assert.ok(!cmds.some((s) => /^(SELECT|STORE|UID STORE|EXPUNGE|COPY|MOVE)/.test(s) || /FETCH.*\bBODY\[/.test(s)));
   assert.deepEqual(rows.map((m) => m.id), ['1700000000-3', '1700000000-2']);
   assert.deepEqual(rows[0], JSON.parse((await run(c.cmdShow, ['1700000000-3'], { json: true }))[0]));
@@ -447,3 +464,237 @@ test('safeFileName', () => {
   const long = c.safeFileName(`${'가'.repeat(200)}.pdf`);
   assert.ok(Buffer.byteLength(long) <= 255 && long.endsWith('.pdf'), long);
 });
+
+// ---------- 본문 구조: BODYSTRUCTURE 로 고른 본문 파트만 읽기 ----------
+
+const crlfLines = (...l) => l.join('\r\n');
+// 76 글자마다 줄을 바꾼 base64 (메일 프로그램이 보내는 모양). 줄바꿈도 octets 에 들어가서 크기 어림이 조금 커진다.
+const b64Lines = (buf) => buf.toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
+// 시각은 uid 시 정각 (uid 10 → 10:00)
+const mimeMail = (uid, subject, rest) => ({
+  uid,
+  flags: ['\\Seen'],
+  internal: `05-Dec-2026 ${uid}:00:00 +0900`,
+  raw: crlfLines(
+    'From: sender@example.com',
+    'To: me@naver.com',
+    `Subject: ${subject}`,
+    `Date: Sat, 5 Dec 2026 ${uid}:00:00 +0900`,
+    'MIME-Version: 1.0',
+    rest,
+  ),
+});
+
+// 120 바이트. base64 로 160 글자, 76 글자마다 줄을 바꾸면 octets 164, 어림 크기 floor(164 * 3 / 4) = 123
+const QUOTE_PDF = Buffer.from(`%PDF-1.4\n${'A'.repeat(104)}\n%%EOF\n`);
+// 22 바이트 → base64 32 글자 (octets 32), 어림 크기 24
+const TODO_TXT = Buffer.from('1. 할 일\n2. 한 일\n');
+// 10 바이트 → base64 16 글자 (octets 16), 어림 크기 12
+const DATA_BIN = Buffer.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+// 첨부한 메일 원문 (101 바이트). 7bit 라 크기는 octets 그대로다.
+const INNER_EML = crlfLines(
+  'From: inner@example.com',
+  'Subject: inner',
+  'Date: Fri, 4 Dec 2026 09:00:00 +0900',
+  '',
+  '안쪽 메일 본문',
+);
+
+const PART_MAILS = [
+  // multipart/alternative: section 1 (text/plain), 2 (text/html)
+  mimeMail(10, 'alternative', crlfLines(
+    'Content-Type: multipart/alternative; boundary="alt"',
+    '',
+    '--alt',
+    part(['Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64'], Buffer.from('글자 본문입니다.').toString('base64')) +
+    '--alt',
+    part(['Content-Type: text/html; charset=utf-8'], '<p><b>HTML</b> 본문입니다.</p>') +
+    '--alt--',
+    '',
+  )),
+  // multipart/mixed: section 1 (text/plain), 2 (base64 첨부, 이름은 Content-Type 의 name)
+  mimeMail(11, 'mixed', crlfLines(
+    'Content-Type: multipart/mixed; boundary="mix"',
+    '',
+    '--mix',
+    part(['Content-Type: text/plain; charset=utf-8'], '견적서 보냅니다.') +
+    '--mix',
+    part([
+      `Content-Type: application/pdf; name="=?UTF-8?B?${Buffer.from('견적서.pdf').toString('base64')}?="`,
+      'Content-Disposition: attachment',
+      'Content-Transfer-Encoding: base64',
+    ], b64Lines(QUOTE_PDF)) +
+    '--mix--',
+    '',
+  )),
+  // multipart/mixed > multipart/alternative: section 1.1 (text/plain, QP), 1.2 (text/html), 2 (RFC 2231 이름의 text 첨부)
+  mimeMail(12, 'nested', crlfLines(
+    'Content-Type: multipart/mixed; boundary="outer"',
+    '',
+    'This is a multi-part message in MIME format.',
+    '--outer',
+    'Content-Type: multipart/alternative; boundary="inner"',
+    '',
+    '--inner',
+    part(['Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable'],
+      '=EC=A3=BC=EA=B0=84 =EB=B3=B4=EA=B3=A0=EC=84=9C=EC=9E=85=EB=8B=88=EB=8B=A4.') + // 주간 보고서입니다.
+    '--inner',
+    part(['Content-Type: text/html; charset=utf-8'], '<p>주간 보고서입니다.</p>') +
+    '--inner--',
+    '--outer',
+    part([
+      'Content-Type: text/plain; charset=utf-8',
+      "Content-Disposition: attachment; filename*0*=UTF-8''%EC%A3%BC%EA%B0%84; filename*1*=%EB%B3%B4%EA%B3%A0.txt",
+      'Content-Transfer-Encoding: base64',
+    ], TODO_TXT.toString('base64')) +
+    '--outer--',
+    '',
+  )),
+  // multipart 가 아닌 quoted-printable EUC-KR: section TEXT. 둘째 줄 가운데에 soft line break(=CRLF)가 있다.
+  mimeMail(13, 'euc-kr', crlfLines(
+    'Content-Type: text/plain; charset=euc-kr',
+    'Content-Transfer-Encoding: quoted-printable',
+    '',
+    '=BE=C8=B3=E7=C7=CF=BC=BC=BF=E4.', // 안녕하세요.
+    'EUC-KR =B7=CE =BA=B8=B3=BD =B8=DE=C0=CF=', // EUC-KR 로 보낸 메일입니다.
+    '=C0=D4=B4=CF=B4=D9.',
+    '',
+  )),
+  // charset 없이 8bit UTF-8 한글: 서버는 CHARSET US-ASCII 로 알려 주지만 한글이 깨지면 안 된다. section TEXT
+  mimeMail(14, 'no charset', crlfLines(
+    'Content-Type: text/plain',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    'charset 없이 보낸 8비트 본문',
+    '',
+  )),
+  // 본문 파트가 없다: base64 첨부와 이름 없는 message/rfc822 (안의 text/plain 은 본문이 아니다). 둘째 FETCH 없음
+  mimeMail(15, 'no text', crlfLines(
+    'Content-Type: multipart/mixed; boundary="m"',
+    '',
+    '--m',
+    part(['Content-Type: application/octet-stream; name="data.bin"', 'Content-Transfer-Encoding: base64'], DATA_BIN.toString('base64')) +
+    '--m',
+    part(['Content-Type: message/rfc822'], INNER_EML) +
+    '--m--',
+    '',
+  )),
+];
+const PART_OPTIONS = { messages: { INBOX: PART_MAILS } };
+
+async function withParts(fn) {
+  serverOptions = PART_OPTIONS;
+  try {
+    await fn();
+  } finally {
+    serverOptions = {};
+  }
+}
+
+const fetches = () => sent().filter((s) => s.startsWith('UID FETCH'));
+const headerFetch = (set) => `UID FETCH ${set} (UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER])`;
+const EML_SIZE = Buffer.byteLength(INNER_EML);
+
+test('show: multipart/alternative 는 text/plain 을 보이고, --raw 에는 html 도 있다', () => withParts(async () => {
+  assert.deepEqual(await run(c.cmdShow, ['10'], {}), [
+    '2026-12-05 10:00 sender@example.com: alternative #10',
+    '보낸 사람: sender@example.com',
+    '받는 사람: me@naver.com',
+    '',
+    '글자 본문입니다.',
+  ]);
+  assert.deepEqual(fetches(), [headerFetch(10), 'UID FETCH 10 (UID BODY.PEEK[1] BODY.PEEK[2])']);
+  const raw = JSON.parse((await run(c.cmdShow, ['10'], { raw: true })).join('\n'));
+  assert.equal(raw.text, '글자 본문입니다.');
+  assert.equal(raw.html, '<p><b>HTML</b> 본문입니다.</p>');
+  assert.equal(raw.headers.subject, 'alternative');
+}));
+
+test('show: multipart/mixed 의 base64 첨부는 BODYSTRUCTURE 크기로 어림한다 (attachment 는 정확한 크기)', () => withParts(async () => {
+  assert.deepEqual(await run(c.cmdShow, ['11'], {}), [
+    '2026-12-05 11:00 sender@example.com: mixed #11',
+    '보낸 사람: sender@example.com',
+    '받는 사람: me@naver.com',
+    '첨부: 견적서.pdf (123B)',
+    '',
+    '견적서 보냅니다.',
+  ]);
+  assert.deepEqual(fetches(), [headerFetch(11), 'UID FETCH 11 (UID BODY.PEEK[1])']);
+  assert.deepEqual(JSON.parse((await run(c.cmdShow, ['11'], { json: true }))[0]).attachments, [{ name: '견적서.pdf', size: 123 }]);
+  // attachment 는 그대로 원문 전체를 읽어 푼 크기를 쓴다.
+  assert.deepEqual(JSON.parse((await run(c.cmdAttachment, ['11'], { json: true }))[0]), [
+    { name: '견적서.pdf', size: QUOTE_PDF.length, type: 'application/pdf' },
+  ]);
+  assert.ok(sent().includes('UID FETCH 11 (UID FLAGS INTERNALDATE BODY.PEEK[])'), sent().join('\n'));
+}));
+
+test('show: 겹친 multipart 는 1.1, 1.2 를 읽고 RFC 2231 이름의 첨부를 보인다', () => withParts(async () => {
+  assert.deepEqual(await run(c.cmdShow, ['12'], {}), [
+    '2026-12-05 12:00 sender@example.com: nested #12',
+    '보낸 사람: sender@example.com',
+    '받는 사람: me@naver.com',
+    '첨부: 주간보고.txt (24B)',
+    '',
+    '주간 보고서입니다.',
+  ]);
+  assert.deepEqual(fetches(), [headerFetch(12), 'UID FETCH 12 (UID BODY.PEEK[1.1] BODY.PEEK[1.2])']);
+  const raw = JSON.parse((await run(c.cmdShow, ['12'], { raw: true })).join('\n'));
+  assert.equal(raw.html, '<p>주간 보고서입니다.</p>');
+  assert.deepEqual(raw.attachments.map(({ name, type, size }) => ({ name, type, size })), [
+    { name: '주간보고.txt', type: 'text/plain', size: 24 },
+  ]);
+}));
+
+test('show: quoted-printable EUC-KR, charset 없는 8bit UTF-8 (서버는 US-ASCII 라고 한다)', () => withParts(async () => {
+  assert.deepEqual((await run(c.cmdShow, ['13'], {})).slice(3), ['', '안녕하세요.', 'EUC-KR 로 보낸 메일입니다.']);
+  assert.deepEqual(fetches(), [headerFetch(13), 'UID FETCH 13 (UID BODY.PEEK[TEXT])']);
+  assert.equal(JSON.parse((await run(c.cmdShow, ['14'], { json: true }))[0]).text, 'charset 없이 보낸 8비트 본문');
+  assert.deepEqual(fetches(), [headerFetch(14), 'UID FETCH 14 (UID BODY.PEEK[TEXT])']);
+}));
+
+test('show: 본문 파트가 없으면 둘째 FETCH 를 보내지 않고, 첨부한 메일 안으로 들어가지 않는다', () => withParts(async () => {
+  assert.deepEqual(await run(c.cmdShow, ['15'], {}), [
+    '2026-12-05 15:00 sender@example.com: no text #15',
+    '보낸 사람: sender@example.com',
+    '받는 사람: me@naver.com',
+    `첨부: data.bin (12B), (첨부 메일).eml (${EML_SIZE}B)`,
+  ]);
+  assert.deepEqual(fetches(), [headerFetch(15)]);
+  const [line] = await run(c.cmdShow, ['15'], { json: true });
+  assert.deepEqual(JSON.parse(line).attachments, [{ name: 'data.bin', size: 12 }, { name: '(첨부 메일).eml', size: EML_SIZE }]);
+  assert.ok(!JSON.parse(line).text, line);
+}));
+
+test('list --body --json: section 이 같은 메일끼리 한 번에 읽고, 원문 전체는 읽지 않는다', () => withParts(async () => {
+  const rows = JSON.parse((await run(c.cmdList, [], { body: true, json: true }))[0]);
+  const [first, ...rest] = fetches();
+  assert.equal(first, headerFetch('10,11,12,13,14,15'));
+  assert.deepEqual(rest.sort(), [
+    'UID FETCH 10 (UID BODY.PEEK[1] BODY.PEEK[2])',
+    'UID FETCH 11 (UID BODY.PEEK[1])',
+    'UID FETCH 12 (UID BODY.PEEK[1.1] BODY.PEEK[1.2])',
+    'UID FETCH 13,14 (UID BODY.PEEK[TEXT])',
+  ]);
+  assert.ok(!sent().some((s) => s.includes('BODY.PEEK[]') || /FETCH.*\bBODY\[/.test(s)), sent().join('\n'));
+  assert.deepEqual(rows.map((m) => [m.uid, m.text || '', m.attachments]), [
+    [15, '', [{ name: 'data.bin', size: 12 }, { name: '(첨부 메일).eml', size: EML_SIZE }]],
+    [14, 'charset 없이 보낸 8비트 본문', undefined],
+    [13, '안녕하세요.\nEUC-KR 로 보낸 메일입니다.', undefined],
+    [12, '주간 보고서입니다.', [{ name: '주간보고.txt', size: 24 }]],
+    [11, '견적서 보냅니다.', [{ name: '견적서.pdf', size: 123 }]],
+    [10, '글자 본문입니다.', undefined],
+  ]);
+}));
+
+test('list --body: 본문 파트가 없는 메일은 (본문 없음)', () => withParts(async () => {
+  assert.deepEqual(await run(c.cmdList, [], { body: true, limit: '2' }), [
+    '2026-12-05 토',
+    '15:00 sender@example.com: no text',
+    '(본문 없음)',
+    '',
+    '14:00 sender@example.com: no charset',
+    'charset 없이 보낸 8비트 본문',
+    '',
+  ]);
+  assert.deepEqual(fetches(), [headerFetch('14,15'), 'UID FETCH 14 (UID BODY.PEEK[TEXT])']);
+}));

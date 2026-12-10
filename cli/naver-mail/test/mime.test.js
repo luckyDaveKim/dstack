@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  bodyText, decodeWords, htmlToText, parseAddresses, parseDate, parseMessage, parseParams,
+  bodyText, decodeWords, htmlToText, messageFromParts, parseAddresses, parseDate, parseMessage, parseParams, planParts,
 } from '../src/mime.js';
 
 const crlf = (s) => s.replace(/\r?\n/g, '\r\n');
@@ -112,4 +112,61 @@ test('parseMessage: Content-Type 이 없으면 text/plain, charset 없는 8bit �
   assert.equal(bodyText(parseMessage(Buffer.from('Subject: x\n\n한글 본문\n'))), '한글 본문');
   const euc = Buffer.concat([Buffer.from('Subject: x\r\n\r\n'), Buffer.from(encodeEucKr('회의'))]);
   assert.equal(bodyText(parseMessage(euc)), '회의');
+});
+
+const leaf = (section, type, { params = {}, disposition = {}, encoding = '7bit', size = 0 } = {}) => ({
+  type, params, disposition: { value: '', params: {}, ...disposition }, encoding, size, section,
+});
+
+test('planParts: 본문 파트만 고르고, 첨부 이름과 크기는 구조에서 (base64 는 3/4 어림값)', () => {
+  const tree = {
+    type: 'multipart/mixed',
+    section: 'TEXT',
+    children: [
+      {
+        type: 'multipart/alternative',
+        section: '1',
+        children: [
+          leaf('1.1', 'text/plain', { params: { charset: 'US-ASCII' }, encoding: '8bit' }),
+          leaf('1.2', 'text/html', { params: { charset: 'utf-8' }, encoding: 'quoted-printable' }),
+        ],
+      },
+      leaf('2', 'application/pdf', {
+        encoding: 'base64', size: 1000, disposition: { value: 'attachment', params: { 'filename*': "UTF-8''%ED%95%9C.pdf" } },
+      }),
+      leaf('3', 'text/plain', { params: { name: '=?UTF-8?B?7ZWc6riA?=.txt' }, size: 9 }),
+      leaf('4', 'message/rfc822', { size: 90 }),
+      leaf('5', 'image/png', { encoding: 'base64', size: 7 }),
+    ],
+  };
+  const plan = planParts(tree);
+  assert.deepEqual(plan.texts, [
+    { section: '1.1', kind: 'text', encoding: '8bit', charset: undefined },
+    { section: '1.2', kind: 'html', encoding: 'quoted-printable', charset: 'utf-8' },
+  ]);
+  assert.deepEqual(plan.attachments, [
+    { name: '한.pdf', type: 'application/pdf', size: 750 },
+    { name: '한글.txt', type: 'text/plain', size: 9 },
+    { name: '(첨부 메일).eml', type: 'message/rfc822', size: 90 },
+    { name: '(이름 없음)', type: 'image/png', size: 5 },
+  ]);
+
+  const msg = messageFromParts(plan, new Map([
+    ['1.1', Buffer.from('한글 본문\r\n\r\n')],
+    ['1.2', Buffer.from('<p>=ED=95=9C</p>')],
+  ]));
+  assert.equal(msg.text, '한글 본문');
+  assert.equal(msg.html, '<p>한</p>');
+  assert.equal(msg.attachments, plan.attachments);
+});
+
+test('planParts, messageFromParts: parseMessage 와 같은 본문과 첨부 이름', () => {
+  // 맨 위 단일 파트는 이름이 없으면 첨부로 보지 않는다.
+  assert.deepEqual(planParts(leaf('TEXT', 'application/octet-stream', { size: 3 })).attachments, []);
+  const euc = planParts(leaf('TEXT', 'text/plain', { params: { charset: 'ks_c_5601-1987' }, encoding: 'base64' }));
+  assert.equal(messageFromParts(euc, new Map([['TEXT', Buffer.from(eucB64('회의 자료'))]])).text, '회의 자료');
+  // 파트 두 개의 text/plain 은 빈 줄로 잇는다. 받지 못한 파트는 빈 글자로 본다.
+  const two = planParts({ type: 'multipart/mixed', section: 'TEXT', children: [leaf('1', 'text/plain'), leaf('2', 'text/plain')] });
+  assert.equal(messageFromParts(two, new Map([['1', Buffer.from('a')], ['2', Buffer.from('b')]])).text, 'a\n\nb');
+  assert.equal(messageFromParts(two, new Map()).text, '');
 });

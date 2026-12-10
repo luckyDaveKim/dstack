@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import {
-  assertPeek, assertReadOnly, decodeMailbox, encodeMailbox, fetchItems, Imap, str, takeResponse, tokenize,
+  assertPeek, assertReadOnly, decodeMailbox, encodeMailbox, fetchItems, Imap, parseBodyStructure, str, takeResponse,
+  tokenize,
 } from '../src/imap.js';
 import { FakeServer } from './fake-server.js';
 
@@ -106,6 +107,47 @@ test('tokenize: 괄호, quoted, NIL', () => {
     '*', 'LIST', ['\\HasNoChildren', '\\Sent'], '/', 'Sent "x"',
   ]);
   assert.deepEqual(tokenize(['* 1 FETCH (UID 1 FLAGS () X NIL)']), ['*', '1', 'FETCH', ['UID', '1', 'FLAGS', [], 'X', null]]);
+});
+
+const structureOf = (line) => parseBodyStructure(fetchItems(tokenize([line])).BODYSTRUCTURE);
+
+test('parseBodyStructure: 단일 파트는 TEXT, multipart 는 파트 번호, message/rfc822 는 한 덩어리', () => {
+  assert.deepEqual(structureOf('* 1 FETCH (UID 3 BODYSTRUCTURE ("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "BASE64" 44 1 NIL NIL NIL NIL))'), {
+    type: 'text/plain', params: { charset: 'utf-8' }, disposition: { value: '', params: {} }, encoding: 'base64', size: 44, section: 'TEXT',
+  });
+
+  const tree = structureOf(
+    '* 1 FETCH (UID 8 BODYSTRUCTURE (' +
+    '(("TEXT" "PLAIN" ("CHARSET" "euc-kr") NIL NIL "QUOTED-PRINTABLE" 12 1)' +
+    '("TEXT" "HTML" ("CHARSET" "utf-8") NIL NIL "7BIT" 30 2 NIL NIL NIL NIL) "ALTERNATIVE" ("BOUNDARY" "b2") NIL NIL NIL)' +
+    '("APPLICATION" "PDF" ("NAME" "a.pdf") NIL NIL "BASE64" 400 NIL ("ATTACHMENT" ("FILENAME*" "UTF-8\'\'%ED%95%9C.pdf")) NIL NIL)' +
+    '("MESSAGE" "RFC822" NIL NIL NIL "7BIT" 90 (NIL "sub" NIL NIL NIL NIL NIL NIL NIL NIL) ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 4 1) 5 NIL ("INLINE" NIL) NIL NIL)' +
+    ' "MIXED" ("BOUNDARY" "b1") NIL NIL NIL))',
+  );
+  assert.equal(tree.type, 'multipart/mixed');
+  assert.deepEqual(tree.params, { boundary: 'b1' });
+  const [alt, pdf, eml] = tree.children;
+  assert.equal(alt.type, 'multipart/alternative');
+  assert.deepEqual(alt.children.map((p) => [p.section, p.type, p.encoding, p.size, p.params.charset]), [
+    ['1.1', 'text/plain', 'quoted-printable', 12, 'euc-kr'],
+    ['1.2', 'text/html', '7bit', 30, 'utf-8'],
+  ]);
+  assert.deepEqual(pdf, {
+    type: 'application/pdf',
+    params: { name: 'a.pdf' },
+    disposition: { value: 'attachment', params: { 'filename*': "UTF-8''%ED%95%9C.pdf" } },
+    encoding: 'base64',
+    size: 400,
+    section: '2',
+  });
+  assert.deepEqual([eml.section, eml.type, eml.size, eml.disposition.value, eml.children], ['3', 'message/rfc822', 90, 'inline', undefined]);
+});
+
+test('parseBodyStructure: 이름이 literal 로 와도 읽는다', () => {
+  const name = Buffer.from('회의 자료.txt');
+  const line = '* 1 FETCH (UID 1 BODYSTRUCTURE (("TEXT" "PLAIN" NIL NIL NIL "7BIT" 2 1)("TEXT" "PLAIN" ("NAME" ';
+  const tree = parseBodyStructure(fetchItems(tokenize([line, name, ') NIL NIL "8BIT" 9 1) "MIXED"))'])).BODYSTRUCTURE);
+  assert.deepEqual(tree.children.map((p) => [p.section, p.params.name ?? null]), [['1', null], ['2', '회의 자료.txt']]);
 });
 
 test('str: ASCII 는 quoted, 한글은 literal', () => {
