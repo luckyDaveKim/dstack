@@ -32,6 +32,7 @@ const MAX_PAGES = 2000;
  * @property {string|null} completedAt ISO (UTC)
  * @property {string|null} due         하루 종일이면 YYYY-MM-DD, 아니면 ISO (UTC). 없으면 null
  * @property {boolean} allDay
+ * @property {string|null} timeZone    기한의 시간대 (IANA). 없으면 null: 하루 종일이거나 floating(로컬 시각으로 읽음)
  * @property {'high'|'medium'|'low'|null} priority
  * @property {boolean} flagged
  * @property {string|null} parentId    하위 항목이면 부모 미리 알림의 id
@@ -46,12 +47,8 @@ function ckReason(body) {
   return parts.length ? `: ${parts.join(' ')}` : '';
 }
 
-function zoneError(zone) {
-  if (zone.serverErrorCode === 'ZONE_NOT_FOUND') {
-    return new Error('미리 알림 zone(Reminders)이 없습니다. 기기의 설정 > 내 이름 > iCloud 에서 미리 알림을 켰는지, 미리 알림을 업그레이드했는지 보세요.');
-  }
-  return new Error(`미리 알림을 읽지 못했습니다${ckReason(zone)}`);
-}
+// zone 이나 HTTP 오류 본문의 serverErrorCode 중 따로 알리는 것 (pyicloud common/cloudkit/client.py)
+const AUTH_ERRORS = new Set(['AUTHENTICATION_FAILED', 'AUTHENTICATION_REQUIRED']);
 
 export class Reminders {
   /** hint: 세션이 끝났을 때 알릴 로그인 명령 */
@@ -79,13 +76,28 @@ export class Reminders {
     if (r.status === 401 || r.status === 421) {
       throw new SessionExpired(`iCloud 세션이 끝났습니다 (${new URL(url).pathname} ${r.status}). 다시 로그인하세요: ${this.hint}`);
     }
-    if (!r.ok) throw new HttpError(`${where} 가 ${r.status} 로 답했습니다${ckReason(r.body)}`, r.status, r.body);
+    if (!r.ok) {
+      const code = r.body?.serverErrorCode;
+      if (code === 'ZONE_NOT_FOUND' || AUTH_ERRORS.has(code)) throw this.zoneError(r.body);
+      throw new HttpError(`${where} 가 ${r.status} 로 답했습니다${ckReason(r.body)}`, r.status, r.body);
+    }
     return r.body;
+  }
+
+  zoneError(err) {
+    if (err.serverErrorCode === 'ZONE_NOT_FOUND') {
+      return new Error('미리 알림 zone(Reminders)이 없습니다. 기기의 설정 > 내 이름 > iCloud 에서 미리 알림을 켰는지, 미리 알림을 업그레이드했는지 보세요.');
+    }
+    if (AUTH_ERRORS.has(err.serverErrorCode)) {
+      return new SessionExpired(`iCloud 세션이 끝났습니다 (${err.serverErrorCode}). 다시 로그인하세요: ${this.hint}`);
+    }
+    return new Error(`미리 알림을 읽지 못했습니다${ckReason(err)}`);
   }
 
   /**
    * zone 의 레코드 전부. 처음부터 받아 moreComing 이 false 가 될 때까지 응답의 syncToken 으로 이어 받는다.
    * 같은 recordName 은 나중 것을 쓰고, deleted 로 온 레코드는 뺀다.
+   * resultsLimit 는 zones 밖에 둔다 (pyicloud common/cloudkit/models.py 의 changes/zone 요청).
    */
   async records() {
     const byName = new Map();
@@ -93,13 +105,15 @@ export class Reminders {
     for (let page = 1; ; page++) {
       if (page > MAX_PAGES) throw new Error(`미리 알림이 너무 많습니다 (${MAX_PAGES * PAGE}개를 넘게 받아도 끝나지 않음).`);
       const body = await this.call('/changes/zone', {
-        zones: [{ zoneID: { zoneName: ZONE }, resultsLimit: PAGE, ...(token && { syncToken: token }) }],
+        zones: [{ zoneID: { zoneName: ZONE }, ...(token && { syncToken: token }) }],
+        resultsLimit: PAGE,
       });
       const zone = Array.isArray(body?.zones) ? body.zones[0] : null;
       if (!zone) throw new Error(`미리 알림을 읽지 못했습니다 (응답에 zones 가 없음)${ckReason(body)}`);
-      if (zone.serverErrorCode) throw zoneError(zone);
+      if (zone.serverErrorCode) throw this.zoneError(zone);
       for (const rec of zone.records ?? []) {
-        if (typeof rec?.recordName !== 'string') continue;
+        // 레코드 하나의 오류({ recordName, serverErrorCode, reason })는 건너뛴다.
+        if (typeof rec?.recordName !== 'string' || rec.serverErrorCode) continue;
         if (rec.deleted) byName.delete(rec.recordName);
         else byName.set(rec.recordName, rec);
       }
@@ -117,9 +131,12 @@ export class Reminders {
 
 const value = (rec, name) => rec.fields?.[name]?.value;
 const flag = (rec, name) => Number(value(rec, name) ?? 0) !== 0;
+// TIMESTAMP 는 epoch 밀리초. Apple 은 비운 날짜를 0001년 같은 아주 이른 값으로 줄 때가 있어 1900년 전은 없는 것으로 본다
+// (pyicloud common/cloudkit/models.py).
+const MIN_TIME = Date.UTC(1900, 0, 1);
 const millis = (rec, name) => {
   const v = value(rec, name);
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  return typeof v === 'number' && v >= MIN_TIME && v <= 8.64e15 ? v : null;
 };
 const isoOf = (ms) => (ms === null ? null : new Date(ms).toISOString());
 const refOf = (rec, name) => {
@@ -133,7 +150,7 @@ export function docText(rec, name) {
   if (v === undefined || v === null || v === '') return '';
   if (typeof v !== 'string') return null;
   try {
-    return documentText(v).replace(/￼/g, '').trim();
+    return documentText(v).replace(/\uFFFC/g, '').trim();
   } catch {
     return null;
   }
@@ -148,27 +165,45 @@ export function priorityName(n) {
 
 const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 
+// 목록 REFERENCE 와 List 레코드의 recordName 을 맞춰 본다. 한쪽에만 List/ 접두어가 붙어 와도 같은 목록으로 본다.
+const listKey = (id) => (typeof id === 'string' ? id.replace(/^List\//, '') : null);
+
+/**
+ * 기한 칸 → { due, allDay, timeZone }.
+ * TimeZone 이 있으면 DueDate 는 그 순간이다. 없으면 floating 이라 Apple 기기는 UTC 로 푼 날짜와 시:분을 로컬 시각으로 보여 준다.
+ * 그래서 이 컴퓨터의 로컬 시간대로 그 시각을 만든다. 하루 종일(AllDay)은 그 날 UTC 0시로 오므로 UTC 날짜로 읽는다.
+ * (pyicloud services/reminders/_writes.py, docs/services/reminders.md)
+ */
+export function parseDue(rec) {
+  const ms = millis(rec, 'DueDate');
+  const tz = value(rec, 'TimeZone');
+  const timeZone = typeof tz === 'string' && tz ? tz : null;
+  if (ms === null) return { due: null, allDay: false, timeZone: null };
+  if (flag(rec, 'AllDay')) return { due: utcDate(ms), allDay: true, timeZone: null };
+  if (timeZone) return { due: isoOf(ms), allDay: false, timeZone };
+  const u = new Date(ms);
+  const local = new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds());
+  return { due: local.toISOString(), allDay: false, timeZone: null };
+}
+
 function parseList(rec) {
   const name = value(rec, 'Name');
-  return { id: rec.recordName, name: typeof name === 'string' ? name : docText(rec, 'NameDocument') ?? '' };
+  return { id: rec.recordName, name: typeof name === 'string' ? name : '' };
 }
 
 function parseReminder(rec, lists) {
-  const due = millis(rec, 'DueDate');
-  const allDay = due !== null && flag(rec, 'AllDay');
-  const listId = refOf(rec, 'List');
+  const ref = refOf(rec, 'List');
+  const list = lists.get(listKey(ref));
   const notes = docText(rec, 'NotesDocument');
   return {
     id: rec.recordName,
     title: docText(rec, 'TitleDocument'),
     notes: notes || null,
-    list: lists.get(listId)?.name ?? null,
-    listId,
+    list: list?.name ?? null,
+    listId: list?.id ?? ref,
     completed: flag(rec, 'Completed'),
     completedAt: isoOf(millis(rec, 'CompletionDate')),
-    // 하루 종일 기한은 시각이 없는 날짜라 UTC 날짜로 읽는다.
-    due: due === null ? null : allDay ? utcDate(due) : isoOf(due),
-    allDay,
+    ...parseDue(rec),
     priority: priorityName(value(rec, 'Priority')),
     flagged: flag(rec, 'Flagged'),
     parentId: refOf(rec, 'ParentReminder'),
@@ -179,18 +214,18 @@ function parseReminder(rec, lists) {
 
 /**
  * changes/zone 레코드 → { lists, reminders }. Deleted 칸이 켜진 것(최근 삭제된 항목)과 지운 목록의 미리 알림은 뺀다.
- * lists 는 이름순이고 open 은 안 끝난 미리 알림 수다.
+ * 목록 그룹(IsGroup)은 목록이 아니라서 뺀다. lists 는 이름순이고 open 은 안 끝난 미리 알림 수다.
  */
 export function parseRecords(records) {
   const deletedLists = new Set();
   const lists = new Map();
   for (const rec of records) {
     if (rec.recordType !== 'List') continue;
-    if (flag(rec, 'Deleted')) deletedLists.add(rec.recordName);
-    else lists.set(rec.recordName, parseList(rec));
+    if (flag(rec, 'Deleted')) deletedLists.add(listKey(rec.recordName));
+    else if (!flag(rec, 'IsGroup')) lists.set(listKey(rec.recordName), parseList(rec));
   }
   const reminders = records
-    .filter((rec) => rec.recordType === 'Reminder' && !flag(rec, 'Deleted') && !deletedLists.has(refOf(rec, 'List')))
+    .filter((rec) => rec.recordType === 'Reminder' && !flag(rec, 'Deleted') && !deletedLists.has(listKey(refOf(rec, 'List'))))
     .map((rec) => parseReminder(rec, lists));
   const open = new Map();
   for (const r of reminders) if (!r.completed) open.set(r.listId, (open.get(r.listId) ?? 0) + 1);

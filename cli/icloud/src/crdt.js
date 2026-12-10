@@ -1,9 +1,10 @@
 // 미리 알림 CloudKit 레코드의 TitleDocument, NotesDocument 칸 값을 글자로 푼다. 읽기만 한다.
-// 칸 값은 base64 글자이고, 풀면 gzip 된 protobuf 다. Apple Notes 와 같은 CRDT 문서 꼴이며 .proto 없이 쓰는 필드만 읽는다.
+// 칸 값은 base64 글자이고, 풀면 zlib 이나 gzip 으로 압축한 protobuf 다. Apple Notes 와 같은 CRDT 문서 꼴이며 .proto 없이 쓰는 필드만 읽는다.
 //   versioned_document.Document  1 serializationVersion(varint), 2 version(Version, 여럿)
 //   versioned_document.Version   1 serializationVersion(varint), 2 minimumSupportedVersion(varint), 3 data(bytes)
 //   topotext.String (data 를 푼 것)  2 string(utf8), 3 substring(여럿), 4 timestamp, 5 attributeRun(여럿) 등
-// 글자는 data(필드 3)가 있는 마지막 Version 의 String 필드 2 다.
+// 글자는 data(필드 3)가 있는 첫 Version 의 String 필드 2 다. pyicloud 도 version[0] 을 쓴다
+// (pyicloud services/reminders/_protocol.py). String 의 다른 필드(attributeRun 등)는 풀지 않는다.
 import { gunzipSync, inflateSync } from 'node:zlib';
 
 const MAX_FIELD = 2n ** 29n - 1n;
@@ -90,6 +91,7 @@ export function unpack(value) {
 
 /**
  * TitleDocument, NotesDocument 칸 값(base64 글자나 Buffer) → 글자. 빈 값(null, undefined, '', 빈 Buffer)이면 ''.
+ * data 가 있는 첫 Version 을 쓴다.
  * String 에 필드 2 가 없으면 ''. Version 이 없거나 data 가 있는 Version 이 없으면 Error.
  */
 export function documentText(value) {
@@ -97,7 +99,7 @@ export function documentText(value) {
   const versions = readProto(unpack(value)).filter((f) => f.field === 2 && f.wire === 2);
   if (!versions.length) throw new Error('문서를 풀지 못했습니다: Version 이 없습니다');
   let data;
-  for (let i = versions.length - 1; i >= 0 && data === undefined; i--) {
+  for (let i = 0; i < versions.length && data === undefined; i++) {
     data = readProto(versions[i].value).findLast((f) => f.field === 3 && f.wire === 2)?.value;
   }
   if (data === undefined) throw new Error(`문서를 풀지 못했습니다: Version ${versions.length}개 모두 data 가 없습니다`);

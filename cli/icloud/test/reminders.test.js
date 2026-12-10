@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionExpired } from '../src/auth.js';
 import { reminderLine } from '../src/commands.js';
-import { Reminders, docText, parseRecords, priorityName, selectReminders } from '../src/reminders.js';
+import { Reminders, docText, parseDue, parseRecords, priorityName, selectReminders } from '../src/reminders.js';
 import { titleDocument } from './proto.js';
 import { listRecord, reminderRecord } from './reminder-records.js';
 
@@ -46,8 +46,17 @@ test('records: moreComing 이 false 가 될 때까지 syncToken 으로 이어 �
   assert.equal(http.calls[0].method, 'POST');
   assert.equal(http.calls[0].headers['Content-Type'], 'text/plain');
   assert.deepEqual(http.calls[0].query, { clientBuildNumber: '2534Project66', clientMasteringNumber: '2534B22', clientId: 'c', dsid: '1' });
-  assert.deepEqual(http.calls[0].payload, { zones: [{ zoneID: { zoneName: 'Reminders' }, resultsLimit: 200 }] });
-  assert.deepEqual(http.calls[1].payload, { zones: [{ zoneID: { zoneName: 'Reminders' }, resultsLimit: 200, syncToken: 't1' }] });
+  assert.deepEqual(http.calls[0].payload, { zones: [{ zoneID: { zoneName: 'Reminders' } }], resultsLimit: 200 });
+  assert.deepEqual(http.calls[1].payload, { zones: [{ zoneID: { zoneName: 'Reminders' }, syncToken: 't1' }], resultsLimit: 200 });
+});
+
+test('records: records 안의 레코드 오류는 건너뛰고 앞서 받은 것을 둔다, moreComing 이 null 이면 끝', async () => {
+  const http = fakeHttp(
+    zone({ syncToken: 't1', moreComing: true, records: [reminderRecord('R1', 'a')] }),
+    zone({ syncToken: 't2', moreComing: null, records: [{ recordName: 'R1', serverErrorCode: 'NOT_FOUND', reason: 'x' }] }),
+  );
+  const records = await new Reminders(http, SESSION, 'icloud auth').records();
+  assert.deepEqual(records.map((r) => docText(r, 'TitleDocument')), ['a']);
 });
 
 test('records: moreComing 인데 syncToken 이 그대로면 멈춘다', async () => {
@@ -64,10 +73,14 @@ test('records: 401, 421 은 SessionExpired, zone 오류와 그 밖의 오류는 
     /읽지 못했습니다: ACCESS_DENIED no/);
   await assert.rejects(new Reminders(fakeHttp({ status: 500, body: { serverErrorCode: 'INTERNAL_ERROR', reason: 'boom' } }), SESSION, 'x').records(),
     (e) => !(e instanceof SessionExpired) && e.status === 500 && /500 로 답했습니다: INTERNAL_ERROR boom/.test(e.message));
+  await assert.rejects(new Reminders(fakeHttp(zone({ serverErrorCode: 'AUTHENTICATION_REQUIRED' })), SESSION, 'icloud auth -a me').records(),
+    (e) => e instanceof SessionExpired && /AUTHENTICATION_REQUIRED.*icloud auth -a me/.test(e.message));
+  await assert.rejects(new Reminders(fakeHttp({ status: 400, body: { serverErrorCode: 'ZONE_NOT_FOUND' } }), SESSION, 'x').records(),
+    /zone\(Reminders\)이 없습니다/, 'HTTP 오류 본문의 ZONE_NOT_FOUND');
 });
 
 test('docText: 문서 칸을 풀고 U+FFFC 를 빼며, 칸이 없으면 빈 글자, 풀지 못하면 null', () => {
-  assert.equal(docText(reminderRecord('R', '우유 ￼사기 🥛'), 'TitleDocument'), '우유 사기 🥛');
+  assert.equal(docText(reminderRecord('R', '우유 \uFFFC사기 🥛'), 'TitleDocument'), '우유 사기 🥛');
   assert.equal(docText({ fields: {} }, 'NotesDocument'), '');
   assert.equal(docText({ fields: { TitleDocument: { type: 'BYTES', value: Buffer.from('not a doc').toString('base64') } } }, 'TitleDocument'), null);
 });
@@ -80,23 +93,24 @@ const fixture = () => parseRecords([
   listRecord('L1', '할 일'),
   listRecord('L2', '장보기'),
   listRecord('L3', '지운 목록', { deleted: true }),
-  reminderRecord('R1', '보고서', { list: 'L1', due: Date.parse('2026-12-10T06:00:00Z'), priority: 1, flagged: true, notes: '3쪽까지' }),
+  listRecord('G1', '그룹', { group: true }),
+  reminderRecord('R1', '보고서', { list: 'L1', due: Date.parse('2026-12-10T06:00:00Z'), timeZone: 'Asia/Seoul', priority: 1, flagged: true, notes: '3쪽까지' }),
   reminderRecord('R2', '우유', { list: 'L2', due: Date.parse('2026-12-10T00:00:00Z'), allDay: true }),
   reminderRecord('R3', '세금', { list: 'L1', due: Date.parse('2026-12-01T00:00:00Z'), allDay: true }),
-  reminderRecord('R4', '끝난 일', { list: 'L1', completed: Date.parse('2026-12-09T01:00:00Z'), due: Date.parse('2026-12-09T01:00:00Z') }),
+  reminderRecord('R4', '끝난 일', { list: 'L1', completed: Date.parse('2026-12-09T01:00:00Z'), due: Date.parse('2026-12-09T01:00:00Z'), timeZone: 'UTC' }),
   reminderRecord('R5', '휴지통', { list: 'L1', deleted: true }),
   reminderRecord('R6', '지운 목록의 것', { list: 'L3' }),
   reminderRecord('R7', '기한 없음', { list: 'L2', parent: 'R2' }),
   reminderRecord('R8', '내일', { list: 'L2', due: Date.parse('2026-12-11T00:00:00Z'), allDay: true }),
 ]);
 
-test('parseRecords: 지운 목록과 최근 삭제된 항목은 빼고, 목록은 이름순에 안 끝난 수', () => {
+test('parseRecords: 지운 목록, 목록 그룹, 최근 삭제된 항목은 빼고, 목록은 이름순에 안 끝난 수', () => {
   const data = fixture();
   assert.deepEqual(data.lists, [{ id: 'L2', name: '장보기', open: 3 }, { id: 'L1', name: '할 일', open: 2 }]);
   assert.deepEqual(data.reminders.map((r) => r.id).sort(), ['R1', 'R2', 'R3', 'R4', 'R7', 'R8']);
   assert.deepEqual(data.reminders.find((r) => r.id === 'R1'), {
     id: 'R1', title: '보고서', notes: '3쪽까지', list: '할 일', listId: 'L1', completed: false, completedAt: null,
-    due: '2026-12-10T06:00:00.000Z', allDay: false, priority: 'high', flagged: true, parentId: null,
+    due: '2026-12-10T06:00:00.000Z', allDay: false, timeZone: 'Asia/Seoul', priority: 'high', flagged: true, parentId: null,
     created: '2026-11-01T00:00:00.000Z', modified: '2026-11-02T00:00:00.000Z',
   });
   const milk = data.reminders.find((r) => r.id === 'R2');
@@ -129,8 +143,32 @@ test('selectReminders: --list, --due today|overdue|날짜', () => {
   }
 });
 
+test('parseDue: TimeZone 이 있으면 그 순간, 없으면 floating 이라 UTC 시:분을 로컬 시각으로, 하루 종일은 UTC 날짜', () => {
+  const due = (opts) => parseDue(reminderRecord('R', 't', opts));
+  assert.deepEqual(due({ due: Date.parse('2026-12-10T06:00:00Z'), timeZone: 'Europe/Amsterdam' }),
+    { due: '2026-12-10T06:00:00.000Z', allDay: false, timeZone: 'Europe/Amsterdam' });
+  // floating 09:00 은 서울 09:00 = 00:00Z
+  assert.deepEqual(due({ due: Date.parse('2026-12-10T09:00:00Z') }), { due: '2026-12-10T00:00:00.000Z', allDay: false, timeZone: null });
+  assert.deepEqual(due({ due: Date.parse('2026-12-10T00:00:00Z'), allDay: true }), { due: '2026-12-10', allDay: true, timeZone: null });
+  assert.deepEqual(due({}), { due: null, allDay: false, timeZone: null });
+  // 0001년 같은 빈 날짜 값은 없는 것으로
+  assert.deepEqual(due({ due: -62135596800000, timeZone: 'UTC' }), { due: null, allDay: false, timeZone: null });
+});
+
+test('parseRecords: 목록 REFERENCE 와 List 레코드 이름의 List/ 접두어가 달라도 같은 목록으로 본다', () => {
+  const data = parseRecords([
+    listRecord('List/ABC', '할 일'),
+    listRecord('DEF', '장보기'),
+    reminderRecord('R1', 'a', { list: 'ABC' }),
+    reminderRecord('R2', 'b', { list: 'List/DEF' }),
+    reminderRecord('R3', 'c', { list: 'List/NONE' }),
+  ]);
+  assert.deepEqual(data.reminders.map((r) => [r.list, r.listId]), [['할 일', 'List/ABC'], ['장보기', 'DEF'], [null, 'List/NONE']]);
+  assert.deepEqual(data.lists.map((l) => l.open), [1, 1]);
+});
+
 test('selectReminders: 시각 기한은 로컬 날짜로 본다 (2026-12-10T16:00Z 는 서울에서 12-11)', () => {
-  const data = parseRecords([listRecord('L1', 'a'), reminderRecord('R1', 'late', { list: 'L1', due: Date.parse('2026-12-10T16:00:00Z') })]);
+  const data = parseRecords([listRecord('L1', 'a'), reminderRecord('R1', 'late', { list: 'L1', due: Date.parse('2026-12-10T16:00:00Z'), timeZone: 'UTC' })]);
   assert.deepEqual(selectReminders(data, { now: NOW, due: '2026-12-11' }).map((r) => r.id), ['R1']);
   assert.deepEqual(selectReminders(data, { now: NOW, due: 'today' }), []);
 });

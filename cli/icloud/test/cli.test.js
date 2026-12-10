@@ -130,7 +130,7 @@ test('reminders: 목록, 안 끝난 미리 알림, --all, --list, --due 날짜, 
   assert.equal(lists.code, 0, lists.stderr);
   assert.deepEqual(lines(lists.stdout), ['장보기 (1)', '할 일 (2)']);
   const zone = apple.requests.filter((q) => q.path.endsWith('/changes/zone'));
-  assert.deepEqual(zone.map((q) => q.body.zones[0].syncToken), [undefined, 'tok-3', 'tok-6'], '8개를 3개씩 세 번에 받는다');
+  assert.deepEqual(zone.map((q) => q.body.zones[0].syncToken), [undefined, 'tok-3', 'tok-6'], '9개를 3개씩 세 번에 받는다');
   assert.equal(zone[0].headers['content-type'], 'text/plain');
   assert.deepEqual(JSON.parse((await icloud(['reminders', 'lists', '--json'])).stdout), [
     { id: 'L-SHOP', name: '장보기', open: 1 }, { id: 'L-TODO', name: '할 일', open: 2 },
@@ -148,7 +148,7 @@ test('reminders: 목록, 안 끝난 미리 알림, --all, --list, --due 날짜, 
   ]);
   assert.deepEqual(JSON.parse((await icloud(['reminders', 'list', '--due', '2026-12-10', '--list', '할 일', '--json'])).stdout), [{
     id: 'R-REPORT', title: '보고서', notes: '3쪽까지', list: '할 일', listId: 'L-TODO', completed: false, completedAt: null,
-    due: '2026-12-10T06:00:00.000Z', allDay: false, priority: 'high', flagged: true, parentId: null,
+    due: '2026-12-10T06:00:00.000Z', allDay: false, timeZone: 'Asia/Seoul', priority: 'high', flagged: true, parentId: null,
     created: '2026-11-01T00:00:00.000Z', modified: '2026-11-02T00:00:00.000Z',
   }]);
   assert.equal((await icloud(['reminders', 'list', '--due', '2026-11-11'])).stdout, '미리 알림 없음\n');

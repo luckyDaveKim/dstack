@@ -104,9 +104,9 @@ test('documentText: 빈 글자와 String 에 필드 2 가 없는 문서는 빈 �
   assert.equal(documentText(titleDocument(null, { versions: [Buffer.alloc(0)] })), '', 'data 가 비어 있어도 빈 글자');
 });
 
-test('documentText: Version 이 여럿이면 data 가 있는 마지막 것', () => {
-  assert.equal(documentText(titleDocument(null, { versions: ['옛 제목', '새 제목'] })), '새 제목');
-  assert.equal(documentText(titleDocument(null, { versions: ['옛 제목', '새 제목', null] })), '새 제목');
+test('documentText: Version 이 여럿이면 data 가 있는 첫 것 (pyicloud version[0])', () => {
+  assert.equal(documentText(titleDocument(null, { versions: ['첫 제목', '둘째 제목'] })), '첫 제목');
+  assert.equal(documentText(titleDocument(null, { versions: [null, '첫 제목', '둘째 제목'] })), '첫 제목');
   assert.equal(documentText(titleDocument(null, { versions: [null, '하나뿐', null] })), '하나뿐');
 });
 

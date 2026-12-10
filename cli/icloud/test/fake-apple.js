@@ -55,12 +55,13 @@ export function defaultDrive() {
   return { root, apps: [keynote, obsidian] };
 }
 
-/** 기본 미리 알림: 목록 둘, 끝난 것 하나, 최근 삭제된 것 하나, 지운 레코드 하나. changes/zone 이 이 차례로 준다. */
+/** 기본 미리 알림: 목록 둘과 그룹 하나, 끝난 것 하나, 최근 삭제된 것 하나, 지운 레코드 하나. changes/zone 이 이 차례로 준다. */
 export function defaultReminders() {
   return [
     listRecord('L-TODO', '할 일'),
     listRecord('L-SHOP', '장보기'),
-    reminderRecord('R-REPORT', '보고서', { list: 'L-TODO', due: Date.parse('2026-12-10T06:00:00Z'), priority: 1, flagged: true, notes: '3쪽까지' }),
+    listRecord('L-GROUP', '그룹', { group: true }),
+    reminderRecord('R-REPORT', '보고서', { list: 'L-TODO', due: Date.parse('2026-12-10T06:00:00Z'), timeZone: 'Asia/Seoul', priority: 1, flagged: true, notes: '3쪽까지' }),
     reminderRecord('R-MILK', '우유', { list: 'L-SHOP', due: Date.parse('2026-12-10T00:00:00Z'), allDay: true }),
     reminderRecord('R-DONE', '끝난 일', { list: 'L-TODO', completed: Date.parse('2026-12-09T01:00:00Z') }),
     reminderRecord('R-TRASH', '휴지통', { list: 'L-TODO', deleted: true }),
@@ -271,7 +272,7 @@ export class FakeApple {
           const zoneID = { zoneName: z.zoneID.zoneName, ownerRecordName: '_owner', zoneType: 'REGULAR_CUSTOM_ZONE' };
           if (z.zoneID.zoneName !== 'Reminders') return { zoneID, serverErrorCode: 'ZONE_NOT_FOUND', reason: 'Zone does not exist' };
           const from = z.syncToken ? Number(z.syncToken.split('-')[1]) : 0;
-          const to = Math.min(from + Math.min(this.pageSize, z.resultsLimit ?? 200), this.reminders.length);
+          const to = Math.min(from + Math.min(this.pageSize, body.resultsLimit ?? 200), this.reminders.length);
           return { zoneID, syncToken: `tok-${to}`, moreComing: to < this.reminders.length, records: this.reminders.slice(from, to) };
         }),
       });
