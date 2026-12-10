@@ -1,8 +1,8 @@
 # icloud
 
-iCloud Drive를 터미널에서 읽고, 폴더 하나를 로컬 폴더로 미러링하는 CLI. icloud.com이 쓰는 Apple 웹 API에 내 Apple ID로 로그인합니다. Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다. 브라우저가 없는 Linux 서버에서 SSH 터미널로 로그인할 수 있습니다.
+iCloud Drive를 터미널에서 읽고 폴더 하나를 로컬 폴더로 미러링하며, 미리 알림을 읽는 CLI. icloud.com이 쓰는 Apple 웹 API에 내 Apple ID로 로그인합니다. Node 20 이상만 있으면 되고 외부 패키지는 쓰지 않습니다. 브라우저가 없는 Linux 서버에서 SSH 터미널로 로그인할 수 있습니다.
 
-읽기만 합니다. iCloud의 파일을 만들거나 옮기거나 지우지 않습니다. Drive에는 목록(`retrieveItemDetailsInFolders`, `retrieveAppLibraries`)과 내려받기(`download/by_id`) 요청만 보냅니다.
+읽기만 합니다. iCloud의 파일과 미리 알림을 만들거나 옮기거나 바꾸거나 지우지 않습니다. Drive에는 목록(`retrieveItemDetailsInFolders`, `retrieveAppLibraries`)과 내려받기(`download/by_id`) 요청만, 미리 알림에는 CloudKit `changes/zone` 요청만 보냅니다. 업그레이드된 미리 알림(iOS 13 이후)은 CalDAV로 읽을 수 없어 CloudKit을 씁니다.
 
 - Apple이 문서로 내지 않은 API입니다. Apple이 바꾸면 멈출 수 있습니다. 요청 모양과 출처는 [docs/protocol.md](docs/protocol.md)에 있습니다.
 - 비밀번호는 저장하지 않습니다. 세션은 몇 주에서 몇 달 뒤 끝나고, 그때 `icloud auth`를 다시 실행합니다 ([세션이 끝날 때](#세션이-끝날-때)).
@@ -41,6 +41,8 @@ me 계정으로 로그인했습니다 (me@icloud.com). 기본 계정입니다.
 
 `--user <Apple ID>`로 Apple ID를 주면 묻지 않습니다. 터미널이 아니면(파이프) stdin에서 Apple ID, 비밀번호, 코드를 한 줄씩 읽습니다.
 
+iCloud Drive를 켜지 않은 계정도 로그인됩니다. 그 계정에서는 Drive 명령(`ls`, `get`, `sync`)만 끝 코드 1로 멈추고, 미리 알림은 읽습니다.
+
 ## 사용법
 
 ```sh
@@ -56,6 +58,13 @@ icloud get Obsidian/MyVault/Note.md -o -       # stdout
 
 icloud sync Obsidian/MyVault ~/vault --dry-run # 무엇을 받고 지울지 보기만
 icloud sync Obsidian/MyVault ~/vault
+
+icloud reminders lists                        # 미리 알림 목록과 안 끝난 수
+icloud reminders list                         # 안 끝난 미리 알림 전부
+icloud reminders list --all                   # 끝난 것까지
+icloud reminders list --due today             # 기한이 오늘인 것
+icloud reminders list --due overdue --json
+icloud reminders list --list 장보기
 ```
 
 ### 경로
@@ -106,6 +115,87 @@ Note.md (12KB, 2026-12-01 18:00)
 
 `--json`은 한 줄로 `remote`, `local`(절대 경로), `dryRun`, `added`, `changed`, `removed`, `unchanged`(개수), `conflicts`, `skipped`(로컬 파일 이름으로 쓸 수 없어 건너뛴 원격 이름), `failed`(`[{ path, error }]`)를 줍니다.
 
+### reminders
+
+`icloud reminders lists`는 미리 알림 목록을 이름순으로, 목록마다 안 끝난 미리 알림 수를 붙여 찍습니다.
+
+```
+장보기 (1)
+할 일 (2)
+```
+
+`--json`은 목록마다 `id`, `name`, `open`(안 끝난 미리 알림 수)을 줍니다. 목록 그룹(폴더)은 `lists`에 나오지 않고 `--list`로 고를 수 없습니다.
+
+`icloud reminders list`는 미리 알림을 한 줄에 하나씩 찍습니다. 아래는 `--all`을 준 예입니다.
+
+```
+[ ] 세금 (할 일, 2026-12-01)
+[ ] 우유 (장보기, 2026-12-10)
+[ ] !!! 보고서 (할 일, 2026-12-10 15:00, 깃발)
+[x] 끝난 일 (할 일)
+```
+
+- `[ ]`는 안 끝난 것, `[x]`는 끝난 것입니다. 제목 앞의 `!!!`, `!!`, `!`는 우선순위 높음, 중간, 낮음입니다.
+- 괄호 안은 목록 이름, 기한, `깃발`(깃발을 단 것) 차례이고, 없는 것은 뺍니다. 하루 종일 기한은 날짜만, 시각이 있는 기한은 로컬 시각으로 찍습니다.
+- 기한이 빠른 순이고, 기한이 없는 것은 맨 뒤입니다. 하루 종일 기한은 그 날 로컬 0시로 쳐서 같은 날 시각이 있는 기한보다 앞에 옵니다. 기한이 같으면 목록 이름, 제목 순입니다.
+- 하위 항목은 부모 바로 아래에 두 칸 들여써 찍습니다. 부모가 나오지 않으면(끝났거나 `--due`, `--list`로 걸러짐) 들여쓰지 않고 위 차례대로 찍습니다.
+
+```
+[ ] 우유 (장보기, 2026-12-10)
+  [ ] 저지방 (장보기)
+```
+
+기한은 Apple 기기와 같게 읽습니다.
+
+- 하루 종일 기한은 날짜만 있고, 시간대와 상관없이 그 날짜입니다.
+- 시간대가 붙은 기한(`--json`의 `timeZone`)은 그 순간입니다.
+- 시간대가 없는 기한(floating)은 CloudKit 값을 UTC로 푼 날짜와 시:분을 이 컴퓨터의 로컬 시각으로 봅니다. 9:00인 기한은 어느 시간대에서 돌려도 9:00입니다.
+
+찍는 시각, floating 기한, `--due`의 오늘과 날짜는 로컬 시간대를 씁니다. 서버의 시간대가 UTC면 `TZ=Asia/Seoul`처럼 `TZ`를 줍니다.
+
+기본은 안 끝난 것만 찍습니다. 옵션은 함께 줄 수 있고, 모두 맞는 것만 찍습니다.
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `--all` | 끝난 것도 |
+| `--list <이름>` | 이 목록의 것만. 이름은 대소문자까지 같아야 합니다. 같은 이름의 목록이 여럿이면 모두입니다. 없는 이름이면 있는 목록 이름을 알리고 끝 코드 1로 끝납니다 |
+| `--due today` | 기한이 오늘인 것 |
+| `--due overdue` | 기한이 지난 것. 시각이 있는 기한은 지금보다 이르면, 하루 종일 기한은 오늘보다 앞 날짜면 지난 것입니다. 오늘이 기한인 하루 종일 미리 알림은 들지 않습니다 |
+| `--due <YYYY-MM-DD>` | 기한이 그 날짜인 것 |
+
+- 시각이 있는 기한은 로컬 시각의 날짜로 `--due`에 맞춥니다. 시간대가 붙은 `2026-12-10T16:00Z` 기한은 서울에서 12월 11일입니다.
+- `--due`를 주면 기한이 없는 미리 알림은 나오지 않습니다. `--due overdue`도 기본은 안 끝난 것만이고, `--all`을 함께 주면 기한이 지난 끝난 것도 나옵니다.
+- `--due`에 다른 값(`tomorrow`, `2026-02-30`처럼 없는 날짜)을 주면 끝 코드 1로 끝납니다.
+
+최근 삭제된 항목에 있는 미리 알림과 지운 목록의 미리 알림은 `lists`의 수에도, `list`에도(`--all`이어도) 나오지 않습니다.
+
+`list --json`은 글자 출력과 같은 차례(하위 항목은 부모 바로 뒤)로 미리 알림마다 아래 칸을 JSON 배열 한 줄로 줍니다. 부모는 `parentId`로 봅니다.
+
+| 칸 | 뜻 |
+| --- | --- |
+| `id` | 미리 알림 id (CloudKit `recordName`) |
+| `title` | 제목. 풀지 못하면 `null` |
+| `notes` | 메모. 없거나 풀지 못하면 `null` |
+| `list` | 목록 이름. 목록을 찾지 못하면 `null` |
+| `listId` | 목록 id (`reminders lists --json`의 `id`) |
+| `completed` | 끝났으면 `true` |
+| `completedAt` | 끝낸 시각 (UTC ISO). 없으면 `null` |
+| `due` | 기한. 하루 종일이면 `YYYY-MM-DD`, 아니면 UTC ISO. floating 기한은 로컬 시간대로 만든 시각이라 `TZ`에 따라 값이 달라집니다. 없으면 `null` |
+| `allDay` | 하루 종일 기한이면 `true` |
+| `timeZone` | 기한의 시간대 (IANA 이름, 예: `Asia/Seoul`). 하루 종일이거나 floating이거나 기한이 없으면 `null` |
+| `priority` | `high`, `medium`, `low`. 없으면 `null` |
+| `flagged` | 깃발을 달았으면 `true` |
+| `parentId` | 하위 항목이면 부모 미리 알림의 `id`, 아니면 `null` |
+| `created`, `modified` | 만든 시각, 바꾼 시각 (UTC ISO) |
+
+제목을 풀지 못한 미리 알림은 글자 출력에 `(제목을 풀지 못함)`으로 찍히고, stderr에 `icloud: 미리 알림 <n>개의 제목을 풀지 못했습니다.`를 찍습니다. CloudKit이 레코드 하나에 오류를 주면 그 레코드를 빼고 stderr에 `icloud: 레코드 <n>개를 받지 못해 뺐습니다 (<오류 코드>).`를 찍습니다. `--json`일 때도 stderr 알림은 같고, 끝 코드는 0입니다.
+
+명령마다 미리 알림 zone 전체(끝난 것과 최근 삭제된 것까지)를 처음부터 받은 뒤 거릅니다. 실행 사이에 받은 것을 저장하지 않으므로 끝난 미리 알림이 많으면 느릴 수 있습니다.
+
+CloudKit이 인증 오류(`AUTHENTICATION_FAILED`, `AUTHENTICATION_REQUIRED`)를 주면 세션이 끝난 것으로 보고 끝 코드 2와 다시 로그인할 명령을 찍습니다.
+
+0.1.0에서 로그인한 세션도 다시 로그인하지 않고 씁니다. 세션을 이어 쓸 때 Apple이 주는 미리 알림(CloudKit) 주소를 세션 파일에 저장합니다. Apple이 이 주소를 주지 않으면 다시 로그인할 명령을 알리고 끝 코드 1로 끝납니다.
+
 ### 끝 코드
 
 | 코드 | 뜻 |
@@ -118,6 +208,7 @@ Note.md (12KB, 2026-12-01 18:00)
 
 ```sh
 icloud sync Obsidian/MyVault ~/vault --json
+icloud reminders list --json
 ```
 
 끝 코드가 2면 사람이 SSH로 들어가 찍힌 `icloud auth …` 명령을 실행하게 알립니다. 1이면 다음 주기에 다시 돌리면 됩니다.
@@ -153,6 +244,9 @@ icloud -a work auth --logout         # work 계정의 세션 파일만 지우기
 - 중국 본토 계정(icloud.com.cn).
 - Pages, Keynote 같은 패키지 문서는 docws가 주는 `package_token` 주소의 내용을 파일 하나로 받습니다.
 - 한 폴더의 항목 목록이 잘려 오면(`numberOfItems`가 받은 수보다 큼) 그 폴더에서 멈춥니다.
+- 다른 사람이 공유해 준 미리 알림 목록. 개인 데이터베이스의 `Reminders` zone만 읽습니다.
+- 미리 알림 만들기, 끝내기, 고치기.
+- 업그레이드하지 않은 미리 알림. `Reminders` zone이 없으면 기기에서 미리 알림을 켰는지, 업그레이드했는지 보라고 알리고 멈춥니다.
 
 ### 업데이트
 
@@ -169,7 +263,7 @@ icloud는 하루에 한 번 npm에서 새 버전을 확인합니다. 확인은 �
 
 | 경로 | 내용 |
 | --- | --- |
-| `~/.config/icloud/session.<이름>.json` | 계정마다 Apple ID, client id, dsid, 세션 토큰, 신뢰 토큰, Drive 주소, 쿠키 (권한 600) |
+| `~/.config/icloud/session.<이름>.json` | 계정마다 Apple ID, client id, dsid, 세션 토큰, 신뢰 토큰, Drive 주소, 미리 알림(CloudKit) 주소, 쿠키 (권한 600) |
 | `~/.config/icloud/config.json` | 기본 계정 이름 (`default` 칸) |
 | `~/.config/icloud/update.json` | 마지막 업데이트 확인 시각과 최신 버전 |
 | `<로컬 폴더>/.icloud-sync.json` | sync가 받은 파일 목록 |
@@ -182,7 +276,7 @@ icloud는 하루에 한 번 npm에서 새 버전을 확인합니다. 확인은 �
 npm test
 ```
 
-시험은 가짜 Apple 서버(`test/fake-apple.js`)로 돌아서 네트워크와 계정이 필요 없습니다. 가짜 서버는 SRP를 서버 쪽 식으로 확인하고, 2단계 인증, 신뢰 토큰, 세션 쿠키, Drive 목록과 내려받기를 흉내 냅니다. `test/cli.test.js`는 `icloud` 명령을 실제로 띄워 로그인부터 sync, 세션 만료까지 돌립니다. 환경변수 `ICLOUD_IDMSA_URL`, `ICLOUD_SETUP_URL`로 Apple 주소를 가짜 서버로 바꿉니다.
+시험은 가짜 Apple 서버(`test/fake-apple.js`)로 돌아서 네트워크와 계정이 필요 없습니다. 가짜 서버는 SRP를 서버 쪽 식으로 확인하고, 2단계 인증, 신뢰 토큰, 세션 쿠키, Drive 목록과 내려받기, 미리 알림의 CloudKit `changes/zone`을 흉내 냅니다. `test/cli.test.js`는 `icloud` 명령을 실제로 띄워 로그인부터 sync, 미리 알림, 세션 만료까지 돌립니다. `test/reminders.test.js`는 포트를 열지 않고 가짜 http 객체로 미리 알림 받기, 레코드 해석, 거르기를 시험합니다. 환경변수 `ICLOUD_IDMSA_URL`, `ICLOUD_SETUP_URL`로 Apple 주소를 가짜 서버로 바꿉니다.
 
 ```
 bin/icloud.js        인자 해석, 명령 분기, 끝 코드
@@ -192,6 +286,8 @@ src/srp.js           SRP-6a와 비밀번호 키 (s2k, s2k_fo)
 src/http.js          fetch와 쿠키 저장소
 src/drive.js         Drive 목록, 앱 보관함, 경로 찾기, 내려받기
 src/sync.js          sync 계획과 실행, 목록 파일
+src/reminders.js     미리 알림 받기(CloudKit changes/zone), 레코드 해석, 거르기와 정렬
+src/crdt.js          미리 알림 제목과 메모 칸(압축한 CRDT protobuf)을 글자로 풀기
 src/auth.js          계정 이름, 기본 계정, 세션 파일
 src/update.js        새 버전 확인과 자동 업데이트
 docs/protocol.md     Apple 웹 API 메모와 출처

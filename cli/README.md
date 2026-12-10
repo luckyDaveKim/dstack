@@ -13,7 +13,7 @@ dstack의 CLI는 모두 npm `@dstack-cli` 스코프로 배포합니다. 설치, 
 | [gdoc](gdoc/) | `@dstack-cli/gdoc` | Google Docs 문서를 Markdown이나 글자로 읽고, 새 문서 만들기와 끝에 붙이기 |
 | [gdrive](gdrive/) | `@dstack-cli/gdrive` | Google Drive 파일을 찾고, 내려받고, 올리기와 폴더 만들기 |
 | [naver-mail](naver-mail/) | `@dstack-cli/naver-mail` | 네이버 메일을 터미널에서 읽기 (IMAP, 읽기 전용) |
-| [icloud](icloud/) | `@dstack-cli/icloud` | iCloud Drive를 터미널에서 읽고 폴더를 로컬로 미러링 (Obsidian 볼트 등, 읽기 전용) |
+| [icloud](icloud/) | `@dstack-cli/icloud` | iCloud Drive를 터미널에서 읽고 폴더를 로컬로 미러링(Obsidian 볼트 등), 미리 알림 읽기 (읽기 전용) |
 
 Google CLI(gcal, gtask, gmail, gsheet, gdoc, gdrive)가 요청하는 권한과 데이터 처리는 [개인정보처리방침](../PRIVACY.md)에 있습니다.
 
