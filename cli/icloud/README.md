@@ -289,7 +289,7 @@ src/sync.js          sync 계획과 실행, 목록 파일
 src/reminders.js     미리 알림 받기(CloudKit changes/zone), 레코드 해석, 거르기와 정렬
 src/crdt.js          미리 알림 제목과 메모 칸(압축한 CRDT protobuf)을 글자로 풀기
 src/auth.js          계정 이름, 기본 계정, 세션 파일
-src/update.js        새 버전 확인과 자동 업데이트
+src/update.js        새 버전 확인과 자동 업데이트 (cli/shared 복사본)
 docs/protocol.md     Apple 웹 API 메모와 출처
 docs/srp_vector.py   SRP 시험 벡터를 만드는 Python 스크립트
 ```

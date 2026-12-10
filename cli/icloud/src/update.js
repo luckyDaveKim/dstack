@@ -1,6 +1,8 @@
 // 새 버전 확인과 자동 업데이트.
-//   ICLOUD_AUTO_UPDATE=1:      백그라운드에서 설치한다 (메이저 버전이 바뀌면 알리기만 한다)
-//   ICLOUD_AUTO_UPDATE 없음, 0: 새 버전이 있으면 알리기만 한다
+//   <이름 대문자>_AUTO_UPDATE=1:      백그라운드에서 설치한다 (메이저 버전이 바뀌면 알리기만 한다)
+//   <이름 대문자>_AUTO_UPDATE 없음, 0: 새 버전이 있으면 알리기만 한다
+// <이름>은 package.json 의 패키지 이름(@dstack-cli/<이름>)에서 읽는다. naver-mail 이면 NAVER_MAIL_AUTO_UPDATE.
+// 원본은 cli/shared/update.js 이고 각 CLI 의 src/update.js 는 그 복사본이다. 고칠 때는 원본을 고치고 `node cli/shared/sync.mjs` 로 복사한다.
 // 명령을 늦추지 않도록 registry 확인과 설치는 떼어 낸 자식 프로세스가 하루 한 번 하고,
 // 결과는 update.json에 남겨 다음 실행 때 읽는다.
 import { spawn } from 'node:child_process';
@@ -15,8 +17,10 @@ const DAY = 86_400_000;
 
 const pkg = JSON.parse(await readFile(join(PKG_DIR, 'package.json'), 'utf8'));
 export const VERSION = pkg.version;
+const NAME = pkg.name.replace(/^@dstack-cli\//, '');
+const ENV = `${NAME.toUpperCase().replace(/-/g, '_')}_AUTO_UPDATE`;
 
-const autoUpdate = () => process.env.ICLOUD_AUTO_UPDATE?.trim() === '1';
+const autoUpdate = () => process.env[ENV]?.trim() === '1';
 
 // "1.2.3" 비교. 프리릴리스 꼬리는 무시한다.
 export function newer(a, b) {
@@ -51,7 +55,7 @@ export async function checkForUpdate() {
   try {
     if (!(await installedFromRegistry())) return;
     const state = await readState();
-    const say = (msg) => process.stderr.isTTY && process.stderr.write(`icloud: ${msg}\n`);
+    const say = (msg) => process.stderr.isTTY && process.stderr.write(`${NAME}: ${msg}\n`);
 
     if (state.installed === VERSION && state.installedFrom) {
       say(`업데이트했습니다: ${state.installedFrom} → ${VERSION}`);

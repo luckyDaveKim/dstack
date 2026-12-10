@@ -1,4 +1,5 @@
-import { getAccessToken, insufficientScopeMessage, requireWriteScope, writeScopeMessage } from './auth.js';
+import { getAccessToken, insufficientScopeMessage } from './auth.js';
+import { requireWriteScope, writeScopeMessage } from './write-scope.js';
 
 // 로그인 때 권한 화면에서 체크박스를 끄면 API가 이렇게 403을 준다.
 export const isInsufficientScope = (status, data) =>

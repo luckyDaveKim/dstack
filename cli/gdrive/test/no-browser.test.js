@@ -44,7 +44,7 @@ for (const opener of ['open', 'xdg-open']) {
   await chmod(join(fakeBin, opener), 0o755);
 }
 const auth = await import('../src/auth.js');
-const SCOPE = auth.requestScope?.() ?? [...Object.keys(auth.REQUIRED_SCOPES), 'openid', 'email'].join(' ');
+const SCOPE = auth.requestScope();
 
 test.after(() => rm(home, { recursive: true, force: true }));
 

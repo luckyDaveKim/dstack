@@ -35,6 +35,10 @@ jobs:
       - name: 고르는 스크립트 테스트
         run: node --test .github/scripts/unpublished.test.mjs
 
+      # 각 CLI 의 src/ 에 둔 공용 파일 복사본이 cli/shared 원본과 같은지 본다 (cli/README.md "공용 파일").
+      - name: 공용 파일 복사본 검사
+        run: node --test cli/shared/sync.test.mjs
+
       - name: npm 에 없는 버전 고르기
         id: select
         run: |

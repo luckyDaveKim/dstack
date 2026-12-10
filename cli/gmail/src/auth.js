@@ -1,27 +1,31 @@
+// Google CLI(gcal, gtask, gmail, gsheet, gdoc, gdrive)의 로그인, 계정, 토큰.
+// 원본은 cli/shared/google-auth.js 이고 각 Google CLI 의 src/auth.js 는 그 복사본이다.
+// 고칠 때는 원본을 고치고 `node cli/shared/sync.mjs` 로 복사한다.
+// CLI 마다 다른 것은 그 CLI 의 src/scopes.js(받을 권한)와 src/account.js(예전 토큰의 email 을 묻는 API)에 둔다.
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fetchEmail } from './account.js';
+import { SCOPES } from './scopes.js';
 
-// gmail.modify 는 읽기, 라벨, 읽음 표시, 보관, 휴지통, 임시 보관함, 보내기를 모두 할 수 있다 (영구 삭제는 못 한다).
-// openid email 은 계정 목록에 이메일을 보여 주려고 함께 받는다.
-export const MODIFY_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
-const SCOPE = `${MODIFY_SCOPE} openid email`;
-// 이것 없이는 명령이 돌지 않는 권한과, Google 권한 화면에 뜨는 이름 (화면 문구는 짐작이라 scope 이름을 함께 쓴다).
-export const REQUIRED_SCOPES = {
-  [MODIFY_SCOPE]: "'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify)",
-};
+// CLI 이름(gcal, gmail 등)은 package.json 의 패키지 이름(@dstack-cli/<이름>)에서 읽는다.
+const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+const NAME = pkg.name.replace(/^@dstack-cli\//, '');
+
+// openid email 은 계정 목록에 이메일을 보여 주려고 함께 받는다. 없어도 명령은 돈다.
+const IDENTITY_SCOPES = ['openid', 'email'];
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
-export const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gmail');
+export const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), NAME);
 const CREDENTIALS = join(CONFIG_DIR, 'credentials.json');
 
 // 계정 이름은 로그인한 Google 계정 email의 @ 앞부분이다 (1k2m3g4@gmail.com 이면 1k2m3g4).
 // 토큰은 계정마다 token.<이름>.json, 기본 계정은 config.json의 default 칸에 둔다.
-// default는 이름이 아니라 기본 계정을 가리키는 말이다 (-a default, GMAIL_ACCOUNT=default).
+// default는 이름이 아니라 기본 계정을 가리키는 말이다 (-a default, <이름 대문자>_ACCOUNT=default).
 // 예전 기본 계정의 token.json은 처음 쓸 때 email로 이름을 정해 token.<이름>.json으로 옮기고 기본으로 둔다.
 // email을 알아내지 못하거나 그 이름을 다른 계정이 쓰면 token.json을 그대로 두고 이름 default로 쓴다.
 export const DEFAULT_ACCOUNT = 'default';
@@ -43,8 +47,8 @@ export function setAccount(name) {
 // -a로 준 이름. 주지 않았으면 default
 export const currentAccount = () => account ?? DEFAULT_ACCOUNT;
 
-const authHint = (name = account) =>
-  (!name || name === DEFAULT_ACCOUNT ? 'gmail auth' : `gmail auth --account ${name}`);
+export const authHint = (name = account) =>
+  (!name || name === DEFAULT_ACCOUNT ? `${NAME} auth` : `${NAME} auth --account ${name}`);
 
 const tokenPath = (name) => (name === DEFAULT_ACCOUNT ? LEGACY_TOKEN : join(CONFIG_DIR, `token.${name}.json`));
 
@@ -85,8 +89,8 @@ async function loadClient() {
   if (!raw) {
     throw new Error(
       `OAuth 클라이언트 파일이 없습니다: ${CREDENTIALS}\n` +
-      '먼저 `gmail auth --credentials <다운로드한 client_secret.json>` 을 실행하세요. (README의 "처음 설정" 참고)\n' +
-      'gcal을 쓰고 있다면 같은 클라이언트를 쓸 수 있습니다: gmail auth --credentials ~/.config/gcal/credentials.json',
+      `먼저 \`${NAME} auth --credentials <다운로드한 client_secret.json>\` 을 실행하세요. (README의 "처음 설정" 참고)` +
+      (NAME === 'gcal' ? '' : `\ngcal을 쓰고 있다면 같은 클라이언트를 쓸 수 있습니다: ${NAME} auth --credentials ~/.config/gcal/credentials.json`),
     );
   }
   const c = raw.installed || raw.web;
@@ -113,6 +117,12 @@ function openBrowser(url) {
     // 브라우저를 못 열어도 위에 찍은 URL로 진행할 수 있다.
   }
 }
+
+// 꼭 받아야 하는 권한.
+export const requiredScopes = () => Object.keys(SCOPES);
+
+// 권한 화면에 보낼 scope 값.
+export const requestScope = () => [...requiredScopes(), ...IDENTITY_SCOPES].join(' ');
 
 // 127.0.0.1:<port>에서 듣는다. port가 0이면 OS가 고른다.
 async function listen(server, port) {
@@ -151,7 +161,7 @@ export async function login({ credentials, name, port = 0, noBrowser = false, re
     client_id: client.client_id,
     redirect_uri: redirectUri,
     response_type: 'code',
-    scope: SCOPE,
+    scope: requestScope(),
     access_type: 'offline',
     prompt: 'consent',
     code_challenge: challenge,
@@ -182,7 +192,7 @@ export async function login({ credentials, name, port = 0, noBrowser = false, re
         res.end('로그인이 취소되었습니다. 터미널로 돌아가세요.');
         const hint = q.get('error') === 'access_denied'
           ? '\n동의 화면이 "테스트" 상태라면 이 Google 계정을 테스트 사용자로 등록했는지 확인하세요.' +
-            '\n(Google Cloud Console > Google 인증 플랫폼 > 대상 > 테스트 사용자. 자세한 건 gmail --help)'
+            `\n(Google Cloud Console > Google 인증 플랫폼 > 대상 > 테스트 사용자. 자세한 건 ${NAME} --help)`
           : '';
         reject(new Error(`로그인 실패: ${q.get('error')}${hint}`));
       } else if (q.get('state') !== state) {
@@ -247,18 +257,18 @@ async function loginName(email, given, replace) {
   const name = wanted ?? auto;
   if (!name) {
     throw new Error(`${email ? `${email} 에서 계정 이름을 만들지 못해` : '로그인한 계정의 email을 알아내지 못해'} 토큰을 저장하지 않았습니다. ` +
-      '`gmail auth --name <이름>` 으로 이름을 주세요.');
+      `\`${NAME} auth --name <이름>\` 으로 이름을 주세요.`);
   }
   const there = saved.find((a) => a.name === name);
   // 그 이름의 토큰은 다른 계정의 것이다. email을 모르는 예전 토큰은 이름을 직접 주었을 때만 덮어쓴다.
   if (there && (there.email || !wanted) && !replace) {
     // 종료 코드 3은 이 경우만 쓴다. 부르는 프로그램이 --replace 로 다시 부를지 정할 수 있게 한다.
     throw Object.assign(new Error(`${name} 이름은 이미 다른 계정${there.email ? `(${there.email})` : ''}이 씁니다. 토큰을 저장하지 않았습니다. ` +
-      '`gmail auth --name <이름>` 으로 다른 이름을 주거나 --replace 로 덮어쓰세요.'), { exitCode: 3 });
+      `\`${NAME} auth --name <이름>\` 으로 다른 이름을 주거나 --replace 로 덮어쓰세요.`), { exitCode: 3 });
   }
   if (account && !given && email && auto !== account && !there) {
     throw new Error(`로그인한 계정(${email})이 ${account} 계정이 아니라 토큰을 저장하지 않았습니다. ` +
-      `이 계정을 ${account} 이름으로 더하려면 \`gmail auth --name ${account}\` 를 쓰세요.`);
+      `이 계정을 ${account} 이름으로 더하려면 \`${NAME} auth --name ${account}\` 를 쓰세요.`);
   }
   return name;
 }
@@ -278,43 +288,28 @@ export function emailFromIdToken(idToken) {
   }
 }
 
-// 토큰의 계정 email. 예전 token.json에 email이 적혀 있지 않을 때 계정 이름을 정하려고 묻는다. 모르면 undefined.
-async function fetchEmail(accessToken) {
-  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', { headers: { authorization: `Bearer ${accessToken}` } });
-  return res.ok ? (await res.json()).emailAddress : undefined;
-}
-
 // 토큰 응답의 scope 칸(공백으로 나눈 목록)을 배열로. 칸이 없으면 undefined (모름).
 export const parseScopes = (s) => (typeof s === 'string' ? s.split(/\s+/).filter(Boolean) : undefined);
 
 // 받은 권한 중 빠진 꼭 필요한 권한. 받은 권한을 모르면 undefined.
-export const missingScopes = (scopes) =>
-  scopes ? Object.keys(REQUIRED_SCOPES).filter((s) => !scopes.includes(s)) : undefined;
+export const missingScopes = (scopes, required = requiredScopes()) =>
+  scopes ? required.filter((s) => !scopes.includes(s)) : undefined;
 
-export const scopeNames = (scopes) => scopes.map((s) => REQUIRED_SCOPES[s] ?? s).join(', ');
+export const scopeNames = (scopes) => scopes.map((s) => SCOPES[s] ?? s).join(', ');
 
 // API가 403 insufficient authentication scopes 를 줄 때의 안내. 받은 권한을 알면 빠진 것만, 모르면 꼭 필요한 것 전부를 말한다.
 export async function insufficientScopeMessage() {
   const name = await resolveAccount();
   const tok = await readJson(tokenPath(name));
   const missing = missingScopes(tok?.scopes);
-  const names = scopeNames(missing?.length ? missing : Object.keys(REQUIRED_SCOPES));
+  const names = scopeNames(missing?.length ? missing : requiredScopes());
   return `이 계정은 ${names} 권한을 받지 않았습니다. ` +
-    `\`gmail auth --logout --account ${name}\` 뒤 \`${authHint(name)}\` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.`;
+    `\`${NAME} auth --logout --account ${name}\` 뒤 \`${authHint(name)}\` 로 다시 로그인해 권한 화면에서 체크박스를 켜세요.`;
 }
 
-// 쓰기 명령에 쓰는 안내. 0.4.0 전에 로그인한 토큰은 gmail.readonly 라 읽기만 된다.
-export async function writeScopeMessage() {
-  const name = await resolveAccount();
-  return `쓰기 권한이 없습니다. \`gmail auth --logout --account ${name}\` 뒤 \`${authHint(name)}\` 로 다시 로그인하세요. ` +
-    `권한 화면에서 ${scopeNames([MODIFY_SCOPE])} 체크박스를 켜세요.`;
-}
-
-// 쓰기 명령 전에 부른다. 받은 권한이 적혀 있고 gmail.modify 가 없으면 API를 부르지 않고 알린다.
-// 받은 권한을 모르는 토큰은 막지 않는다 (API가 403을 주면 그때 같은 안내를 한다).
-export async function requireWriteScope() {
-  const tok = await readJson(tokenPath(await resolveAccount()));
-  if (tok?.scopes && !tok.scopes.includes(MODIFY_SCOPE)) throw new Error(await writeScopeMessage());
+// 그 계정의 토큰에 적어 둔 받은 권한. 모르면 undefined.
+export async function accountScopes(name) {
+  return (await readJson(tokenPath(name)))?.scopes;
 }
 
 async function saveToken(name, tok, prev = {}) {
@@ -323,7 +318,7 @@ async function saveToken(name, tok, prev = {}) {
     refresh_token: tok.refresh_token || prev.refresh_token,
     expires_at: Date.now() + (tok.expires_in ?? 3600) * 1000,
     email: prev.email,
-    // refresh 응답에 scope 가 없으면 전에 적어 둔 값을 둔다. 예전 토큰은 둘 다 없어 모름으로 남는다.
+    // refresh 응답에 scope 가 없으면 전에 적어 둔 값을 둔다.
     scopes: parseScopes(tok.scope) ?? prev.scopes,
   };
   await writeSecret(tokenPath(name), data);
@@ -368,12 +363,12 @@ export async function resolveAccount() {
   if (name) return name;
   const names = (await tokenNames()).sort();
   throw new Error(names.length
-    ? `기본 계정이 없습니다. \`gmail accounts --set-default <이름>\` 으로 정하거나 -a <이름> 을 주세요. 있는 계정: ${names.join(', ')}`
-    : '로그인한 계정이 없습니다. `gmail auth` 를 먼저 실행하세요.');
+    ? `기본 계정이 없습니다. \`${NAME} accounts --set-default <이름>\` 으로 정하거나 -a <이름> 을 주세요. 있는 계정: ${names.join(', ')}`
+    : `로그인한 계정이 없습니다. \`${NAME} auth\` 를 먼저 실행하세요.`);
 }
 
 // 예전 token.json을 email의 @ 앞부분 이름으로 옮기고 기본 계정으로 둔다. 여러 번 불러도 같다.
-// email이 적혀 있지 않으면 API로 한 번 묻는다. 알아내지 못하거나 그 이름을 다른 계정이 쓰면 그대로 둔다.
+// email이 적혀 있지 않으면 그 CLI 의 API로 한 번 묻는다 (account.js. 예전 토큰은 openid email 권한이 없을 수 있다). 알아내지 못하거나 그 이름을 다른 계정이 쓰면 그대로 둔다.
 async function migrateLegacyToken() {
   const tok = await readJson(LEGACY_TOKEN);
   if (!tok) return;

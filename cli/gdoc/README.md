@@ -315,9 +315,10 @@ src/commands.js   명령 구현, 출력
 src/doc.js        문서를 Markdown, 글자로 (read)
 src/markdown.js   Markdown, 글자를 batchUpdate 요청으로 (create, append)
 src/input.js      표준 입력 읽기
-src/drive.js      Drive API로 파일 찾기 (gsheet, gdrive와 같은 파일)
+src/drive.js      Drive API로 파일 찾기 (cli/shared 복사본)
 src/scopes.js     받는 권한
-src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 받은 권한 확인
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 받은 권한 확인 (cli/shared/google-auth.js 의 복사본)
+src/account.js    예전 토큰의 계정 email 묻기
 src/api.js        API 호출 (읽기는 GET, 쓰기는 POST)
-src/update.js     새 버전 확인과 자동 업데이트
+src/update.js     새 버전 확인과 자동 업데이트 (cli/shared 복사본)
 ```

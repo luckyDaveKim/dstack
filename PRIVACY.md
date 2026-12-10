@@ -21,7 +21,7 @@ dstack-cli(이하 "앱")는 Google 서비스를 터미널에서 쓰는 명령줄
 
 | CLI | scope | 쓰는 곳 |
 | --- | --- | --- |
-| gcal | `https://www.googleapis.com/auth/calendar` | 일정 읽기, 만들기, 고치기, 지우기 |
+| gcal | `https://www.googleapis.com/auth/calendar`, `openid`, `email` | 일정 읽기, 만들기, 고치기, 지우기 |
 | gtask | `https://www.googleapis.com/auth/tasks`, `openid`, `email` | 할 일 읽기, 만들기, 고치기, 지우기. `openid`와 `email`은 로그인한 계정의 이메일을 알아내는 데 씁니다 |
 | gmail | `https://www.googleapis.com/auth/gmail.modify`, `openid`, `email` | 메일 읽기, 보내기, 임시 보관함, 라벨, 읽음 표시, 보관, 휴지통. 영구 삭제는 하지 않습니다 |
 | gsheet | `https://www.googleapis.com/auth/spreadsheets`, `https://www.googleapis.com/auth/drive.metadata.readonly`, `openid`, `email` | 셀 읽기, 행 더하기, 값 쓰기. Drive 권한은 스프레드시트 목록과 정보를 찾는 데만 씁니다 |
@@ -99,7 +99,7 @@ dstack-cli (the "app") is a set of command-line tools for using Google services 
 
 | CLI | Scopes | Used for |
 | --- | --- | --- |
-| gcal | `https://www.googleapis.com/auth/calendar` | Read, create, edit and delete events |
+| gcal | `https://www.googleapis.com/auth/calendar`, `openid`, `email` | Read, create, edit and delete events |
 | gtask | `https://www.googleapis.com/auth/tasks`, `openid`, `email` | Read, create, edit and delete tasks. `openid` and `email` identify the signed-in account's email address |
 | gmail | `https://www.googleapis.com/auth/gmail.modify`, `openid`, `email` | Read and send mail, drafts, labels, read marks, archive, trash. The app does not permanently delete mail |
 | gsheet | `https://www.googleapis.com/auth/spreadsheets`, `https://www.googleapis.com/auth/drive.metadata.readonly`, `openid`, `email` | Read cells, append rows, write values. The Drive scope is used only to find spreadsheets and their metadata |

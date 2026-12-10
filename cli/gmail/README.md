@@ -320,10 +320,14 @@ npm test
 ```
 bin/gmail.js      인자 해석, 명령 분기
 src/commands.js   명령 구현, 출력
-src/since.js      --since 값 해석 (naver-mail과 같은 파일)
+src/since.js      --since 값 해석 (cli/shared 복사본)
 src/mail.js       머리글, 주소, 본문 파트, HTML을 글자로, 첨부 해석
 src/mime.js       보낼 메일 만들기 (UTF-8, RFC 2047 머리글)
-src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 쓰기 권한 확인
+src/terminal.js   출력 전에 터미널 제어 문자 거르기 (cli/shared 복사본)
+src/scopes.js     받는 권한
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 받은 권한 확인 (cli/shared/google-auth.js 의 복사본)
+src/account.js    예전 토큰의 계정 email 묻기
+src/write-scope.js 쓰기 명령 전 쓰기 권한 확인
 src/api.js        Gmail API v1 호출
-src/update.js     새 버전 확인과 자동 업데이트
+src/update.js     새 버전 확인과 자동 업데이트 (cli/shared 복사본)
 ```

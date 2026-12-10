@@ -26,7 +26,7 @@ gcal auth --credentials ~/Downloads/client_secret_XXXX.json
 
 브라우저가 열리고, 로그인을 마치면 토큰이 `~/.config/gcal/token.<이름>.json`에 저장됩니다 (권한 600). 이름은 로그인한 계정 email의 `@` 앞부분이고, 처음 로그인한 계정이 기본 계정입니다 ([여러 계정](#여러-계정)). 이후로는 자동으로 갱신됩니다.
 
-권한은 `https://www.googleapis.com/auth/calendar`(캘린더 읽고 쓰기)만 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar)` 체크박스를 꼭 켜세요. 끄고 로그인하면 `gcal auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
+권한은 `https://www.googleapis.com/auth/calendar`(캘린더 읽고 쓰기)와, 계정 목록에 이메일을 보여 주려고 `openid email`을 받습니다. 권한 화면에서는 권한마다 체크박스가 나옵니다. `'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar)` 체크박스를 꼭 켜세요. 끄고 로그인하면 `gcal auth`는 토큰을 저장하지 않고 아래처럼 알린 뒤 1로 끝납니다. 그 계정에 전에 저장한 토큰이 있으면 그대로 둡니다.
 
 ```
 gcal: 'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar) 권한을 받지 않아 로그인 토큰을 저장하지 않았습니다.
@@ -229,6 +229,9 @@ npm test
 bin/gcal.js       인자 해석, 명령 분기
 src/commands.js   명령 구현, 출력, 시작/끝 계산
 src/time.js       시각, 길이, 조회 범위 해석
-src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신
+src/scopes.js     받는 권한
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 받은 권한 확인 (cli/shared/google-auth.js 의 복사본)
+src/account.js    예전 토큰의 계정 email 묻기
 src/api.js        Calendar API v3 호출
+src/update.js     새 버전 확인과 자동 업데이트 (cli/shared 복사본)
 ```
