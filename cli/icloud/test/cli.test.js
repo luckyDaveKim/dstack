@@ -124,6 +124,70 @@ test('sync: --dry-run 은 쓰지 않고, 처음엔 전부 받고, 바뀐 것만 
   assert.deepEqual(apple.requests.map((q) => `${q.method} ${q.path}`).filter((p) => !allowed.test(p)), []);
 });
 
+test('reminders: 목록, 안 끝난 미리 알림, --all, --list, --due 날짜, --json (CloudKit changes/zone 을 syncToken 으로 이어 받는다)', async () => {
+  apple.requests.length = 0;
+  const lists = await icloud(['reminders', 'lists']);
+  assert.equal(lists.code, 0, lists.stderr);
+  assert.deepEqual(lines(lists.stdout), ['장보기 (1)', '할 일 (2)']);
+  const zone = apple.requests.filter((q) => q.path.endsWith('/changes/zone'));
+  assert.deepEqual(zone.map((q) => q.body.zones[0].syncToken), [undefined, 'tok-3', 'tok-6'], '8개를 3개씩 세 번에 받는다');
+  assert.equal(zone[0].headers['content-type'], 'text/plain');
+  assert.deepEqual(JSON.parse((await icloud(['reminders', 'lists', '--json'])).stdout), [
+    { id: 'L-SHOP', name: '장보기', open: 1 }, { id: 'L-TODO', name: '할 일', open: 2 },
+  ]);
+
+  assert.deepEqual(lines((await icloud(['reminders', 'list'])).stdout), [
+    '[ ] 세금 (할 일, 2026-12-01)',
+    '[ ] 우유 (장보기, 2026-12-10)',
+    '[ ] !!! 보고서 (할 일, 2026-12-10 15:00, 깃발)',
+  ]);
+  assert.deepEqual(lines((await icloud(['reminders', 'list', '--all', '--list', '할 일'])).stdout), [
+    '[ ] 세금 (할 일, 2026-12-01)',
+    '[ ] !!! 보고서 (할 일, 2026-12-10 15:00, 깃발)',
+    '[x] 끝난 일 (할 일)',
+  ]);
+  assert.deepEqual(JSON.parse((await icloud(['reminders', 'list', '--due', '2026-12-10', '--list', '할 일', '--json'])).stdout), [{
+    id: 'R-REPORT', title: '보고서', notes: '3쪽까지', list: '할 일', listId: 'L-TODO', completed: false, completedAt: null,
+    due: '2026-12-10T06:00:00.000Z', allDay: false, priority: 'high', flagged: true, parentId: null,
+    created: '2026-11-01T00:00:00.000Z', modified: '2026-11-02T00:00:00.000Z',
+  }]);
+  assert.equal((await icloud(['reminders', 'list', '--due', '2026-11-11'])).stdout, '미리 알림 없음\n');
+
+  const missing = await icloud(['reminders', 'list', '--list', '없음']);
+  assert.equal(missing.code, 1);
+  assert.match(missing.stderr, /없는 목록입니다: 없음\. 있는 목록: 장보기, 할 일/);
+  const bad = await icloud(['reminders', 'list', '--due', 'tomorrow']);
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /--due 에는 today, overdue, YYYY-MM-DD/);
+  assert.equal((await icloud(['reminders'])).code, 1);
+  assert.equal((await icloud(['reminders', 'lists', '--all'])).code, 1);
+
+  // 미리 알림은 changes/zone 과 세션 확인만 보낸다.
+  const allowed = /^(POST \/ckdatabasews\/database\/1\/com\.apple\.reminders\/production\/private\/changes\/zone|POST \/setup\/ws\/1\/(validate|accountLogin))$/;
+  assert.deepEqual(apple.requests.map((q) => `${q.method} ${q.path}`).filter((p) => !allowed.test(p)), []);
+});
+
+test('reminders: 0.1.0 세션(ckdatabasews 없음)은 이어 쓸 때 주소를 받아 저장하고, Drive 가 없는 계정은 Drive 명령만 멈춘다', async () => {
+  const saved = JSON.parse(await readFile(sessionFile, 'utf8'));
+  const { ckdatabasews, ...old } = saved.webservices;
+  assert.ok(ckdatabasews);
+  await writeFile(sessionFile, JSON.stringify({ ...saved, webservices: old }));
+  const r = await icloud(['reminders', 'lists']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(JSON.parse(await readFile(sessionFile, 'utf8')).webservices.ckdatabasews, ckdatabasews);
+
+  apple.services = ['ckdatabasews'];
+  try {
+    const ls = await icloud(['ls']);
+    assert.equal(ls.code, 1);
+    assert.match(ls.stderr, /iCloud Drive 를 쓸 수 없습니다/);
+    assert.equal((await icloud(['reminders', 'list'])).code, 0);
+  } finally {
+    apple.services = ['drivews', 'docws', 'ckdatabasews'];
+  }
+  assert.equal((await icloud(['ls'])).code, 0, 'Apple 이 Drive 주소를 다시 주면 Drive 명령이 돈다');
+});
+
 test('세션: 쿠키가 끝나면 세션 토큰으로 다시 열고, 세션 토큰도 끝나면 끝 코드 2 와 다시 로그인할 명령', async () => {
   apple.expireWeb();
   const renewed = await icloud(['ls', 'Obsidian']);

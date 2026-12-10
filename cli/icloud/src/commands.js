@@ -6,6 +6,7 @@ import {
   authCommand, listAccounts, loadSession, loginName, readSession, removeSession, saveSession, setDefaultAccount, storeLogin,
 } from './auth.js';
 import { Drive, isFolder } from './drive.js';
+import { Reminders, checkDue, parseRecords, selectReminders } from './reminders.js';
 import { resume, signIn } from './signin.js';
 import { runSync } from './sync.js';
 
@@ -82,17 +83,20 @@ function hidden(stdin) {
 
 // ---------- 접속 ----------
 
-// 저장한 세션을 이어 쓰고, 끝나면 새로 받은 쿠키를 저장한다.
-async function withDrive(fn) {
+// 저장한 세션을 이어 쓰고, 끝나면 새로 받은 쿠키와 서비스 주소를 저장한다.
+async function withSession(fn) {
   const { name, session } = await loadSession();
   const hint = authCommand(name, session.appleId);
   const live = await resume(session, hint);
   try {
-    return await fn(new Drive(live.http, live.session, hint));
+    return await fn(live, hint);
   } finally {
     await saveSession(name, { ...live.session, cookies: live.http.cookies });
   }
 }
+
+const withDrive = (fn) => withSession((live, hint) => fn(new Drive(live.http, live.session, hint)));
+const withReminders = (fn) => withSession((live, hint) => fn(new Reminders(live.http, live.session, hint)));
 
 // ---------- 출력 ----------
 
@@ -112,6 +116,16 @@ export function nodeLine(n) {
   if (n.type === 'app_library') return `${n.name}/ (앱 보관함 ${n.zone})`;
   if (n.type === 'folder') return `${n.name}/`;
   return `${n.name} (${sizeText(n.size)}${n.modified ? `, ${localTime(n.modified)}` : ''})`;
+}
+
+// 미리 알림 한 줄: [ ] !!! 제목 (목록, 기한, 깃발)
+const MARKS = { high: '!!! ', medium: '!! ', low: '! ' };
+
+export function reminderLine(r) {
+  const due = r.due === null ? null : r.allDay ? r.due : localTime(r.due);
+  const extra = [r.list, due, r.flagged ? '깃발' : null].filter(Boolean);
+  const title = r.title ?? '(제목을 풀지 못함)';
+  return `[${r.completed ? 'x' : ' '}] ${MARKS[r.priority] ?? ''}${title}${extra.length ? ` (${extra.join(', ')})` : ''}`;
 }
 
 const byName = (a, b) => (isFolder(b) - isFolder(a)) || a.name.localeCompare(b.name);
@@ -206,4 +220,27 @@ export async function cmdSync([remote, local, ...rest], opts) {
   out(`새 파일 ${r.add.length}, 바뀐 파일 ${r.change.length}, 지운 파일 ${r.remove.length}, 그대로 ${r.unchanged}` +
     `${r.conflict.length + r.skipped.length ? `, 건너뜀 ${r.conflict.length + r.skipped.length}` : ''}` +
     `${r.failed.length ? `, 실패 ${r.failed.length}` : ''}${dryRun ? ' (--dry-run: 바꾸지 않았습니다)' : ''}`);
+}
+
+const REMINDERS_USAGE = '사용법: icloud reminders lists [--json] 또는 icloud reminders list [--list <이름>] [--due today|overdue|<YYYY-MM-DD>] [--all] [--json]';
+
+export async function cmdReminders([sub, ...rest], opts) {
+  if (rest.length || (sub !== 'lists' && sub !== 'list')) throw new Error(REMINDERS_USAGE);
+  if (sub === 'lists' && (opts.list !== undefined || opts.due !== undefined || opts.all)) {
+    throw new Error(`reminders lists 는 --json 만 받습니다. ${REMINDERS_USAGE}`);
+  }
+  checkDue(opts.due);
+  const data = parseRecords(await withReminders((rem) => rem.records()));
+  if (sub === 'lists') {
+    if (opts.json) return json(data.lists);
+    if (!data.lists.length) return out('목록 없음');
+    for (const l of data.lists) out(`${l.name} (${l.open})`);
+    return;
+  }
+  const items = selectReminders(data, { list: opts.list, due: opts.due, all: Boolean(opts.all) });
+  const broken = items.filter((r) => r.title === null).length;
+  if (broken) say(`icloud: 미리 알림 ${broken}개의 제목을 풀지 못했습니다.`);
+  if (opts.json) return json(items);
+  if (!items.length) return out('미리 알림 없음');
+  for (const r of items) out(reminderLine(r));
 }
