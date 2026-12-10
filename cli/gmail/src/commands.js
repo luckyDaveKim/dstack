@@ -1,5 +1,5 @@
 import * as api from './api.js';
-import { listAccounts, login, logout, requireWriteScope, scopeNames, setDefaultAccount } from './auth.js';
+import { listAccounts, login, logout, scopeNames, setDefaultAccount } from './auth.js';
 import {
   attachments, bodyText, decodeEntities, findBodyPart, header, isUnread, receivedAt, rfc3339, senderName,
   sizeText, splitAddresses, whenText,
@@ -7,6 +7,7 @@ import {
 import { addressList, buildMessage, toRaw } from './mime.js';
 import { parseSince } from './since.js';
 import { safeJson, safeText } from './terminal.js';
+import { requireWriteScope } from './write-scope.js';
 
 export const DEFAULT_MAX = 20;
 

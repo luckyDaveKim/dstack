@@ -6,7 +6,7 @@ gcal, gtask, gmail, gsheet, gdoc, gdrive 가 쓰는 Google Cloud OAuth 앱은 �
 
 ## 1. 코드가 받는 scope
 
-받는 scope 는 각 CLI 의 `src/auth.js`(gcal, gtask, gmail)와 `src/scopes.js`(gsheet, gdoc, gdrive)에 있습니다.
+받는 scope 는 각 CLI 의 `src/scopes.js` 에 있습니다. `openid`, `email` 은 모든 Google CLI 가 함께 받습니다(`cli/shared/google-auth.js`).
 
 | scope | 받는 CLI | 쓰는 곳 | 등급 | 근거 |
 | --- | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ gcal, gtask, gmail, gsheet, gdoc, gdrive 가 쓰는 Google Cloud OAuth 앱은 �
 | `documents` | gdoc | 본문 읽기, 새 문서, 끝에 붙이기 | sensitive | [Docs scopes](https://developers.google.com/workspace/docs/api/auth) |
 | `calendar` | gcal | 일정 읽고 쓰기 | **확인 못함** (scope 페이지에 등급 표기가 없음) | |
 | `tasks` | gtask | 할 일 읽고 쓰기 | **확인 못함** (scope 페이지에 등급 표기가 없음) | |
-| `openid`, `email` | gtask, gmail, gsheet, gdoc, gdrive | 계정 이름(email의 `@` 앞부분) 정하기, 계정 목록에 이메일 보여 주기 | non-sensitive 라벨은 **확인 못함**. 7일 만료의 예외가 되는 기본 identity 범위(name, email, profile)에 듭니다 | [OAuth 2.0](https://developers.google.com/identity/protocols/oauth2) |
+| `openid`, `email` | gcal, gtask, gmail, gsheet, gdoc, gdrive | 계정 이름(email의 `@` 앞부분) 정하기, 계정 목록에 이메일 보여 주기 | non-sensitive 라벨은 **확인 못함**. 7일 만료의 예외가 되는 기본 identity 범위(name, email, profile)에 듭니다 | [OAuth 2.0](https://developers.google.com/identity/protocols/oauth2) |
 
 restricted scope 가 세 개 있으므로, 검증을 받으려면 restricted scope 검증(아래 길 C)이 필요합니다.
 
@@ -138,7 +138,7 @@ gcal auth --account <계정>
 1. **처음 설정 안내 고치기.** 아래 곳이 "사용자 유형 `외부`, 테스트 사용자 등록" 과 7일 만료를 안내합니다. 길을 정하고 나면 Personal mode 나 프로덕션 안내로 바꾸고 이 문서를 걸면 좋습니다. `git grep -e "테스트 사용자" -e '"테스트" 상태'` 기준 18개 파일입니다.
    - README: `cli/{gcal,gtask,gmail,gsheet,gdoc,gdrive}/README.md`
    - 도움말: `cli/*/bin/*.js` 의 `Google 인증 플랫폼 > 대상 > 테스트 사용자` 줄
-   - 로그인 실패 안내: `cli/*/src/auth.js` 의 `access_denied` 안내
+   - 로그인 실패 안내: `cli/shared/google-auth.js` 의 `access_denied` 안내
 2. **`client_user_mismatch` 안내.** A 를 고르면 만든 계정이 아닌 계정으로 로그인할 때 이 오류가 납니다. `auth.js` 가 `access_denied` 처럼 이 오류를 알아보고 "Personal mode 클라이언트는 만든 계정만 쓸 수 있다" 고 알리면 좋습니다.
 3. **토큰 만료 안내.** refresh 실패 때 `로그인이 만료되었을 수 있습니다` 뒤에, `invalid_grant` 이면 "동의 화면이 테스트 상태면 7일마다 풀린다. docs/google-oauth-production.md" 를 붙이면 원인을 바로 압니다.
 4. **gsheet, gdoc 의 `drive.metadata.readonly`.** 목록 찾기에만 쓰는데 restricted 입니다. C 를 고를 때만 의미가 있습니다: 목록 명령을 빼거나 따로 켜게 하면 두 CLI 는 sensitive scope 만 남습니다. A, B 에서는 바꿀 필요가 없습니다.

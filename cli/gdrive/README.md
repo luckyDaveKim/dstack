@@ -324,10 +324,11 @@ npm test
 ```
 bin/gdrive.js     인자 해석, 명령 분기
 src/commands.js   명령 구현, 출력, 내려받기와 올리기
-src/drive.js      Drive API로 파일 찾기 (gsheet, gdoc과 같은 파일)
-src/since.js      --since 시각 해석 (gmail과 같은 파일)
+src/drive.js      Drive API로 파일 찾기 (cli/shared 복사본)
+src/since.js      --since 시각 해석 (cli/shared 복사본)
 src/scopes.js     받는 권한
-src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 받은 권한 확인
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 받은 권한 확인 (cli/shared/google-auth.js 의 복사본)
+src/account.js    예전 토큰의 계정 email 묻기
 src/api.js        API 호출 (읽기는 GET, 쓰기는 POST, PUT)
-src/update.js     새 버전 확인과 자동 업데이트
+src/update.js     새 버전 확인과 자동 업데이트 (cli/shared 복사본)
 ```

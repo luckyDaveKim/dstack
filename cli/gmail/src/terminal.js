@@ -1,6 +1,7 @@
 // 메일 제목, 보낸 사람, 본문처럼 바깥 사람이 정한 글자를 터미널에 찍기 전에 거른다.
 // ESC 같은 제어 문자를 그대로 찍으면 보낸 사람이 화면을 지우거나 글자를 숨기고 줄을 꾸며 넣을 수 있고,
-// 터미널에 따라 클립보드도 쓴다(OSC 52). naver-mail/src/terminal.js 와 같은 내용이다.
+// 터미널에 따라 클립보드도 쓴다(OSC 52).
+// 원본은 cli/shared/terminal.js 이고 각 CLI 의 src/terminal.js 는 그 복사본이다. 고칠 때는 원본을 고치고 `node cli/shared/sync.mjs` 로 복사한다.
 
 // 탭(\x09)과 줄바꿈(\x0a)을 뺀 C0, DEL, C1 제어 문자.
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;

@@ -244,7 +244,9 @@ npm test
 bin/gtask.js      인자 해석, 명령 분기
 src/commands.js   명령 구현, 출력, 하위 할 일 정렬
 src/dates.js      날짜 해석, 마감 필터
-src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신
+src/scopes.js     받는 권한
+src/auth.js       OAuth (루프백 + PKCE), 토큰 저장과 갱신, 받은 권한 확인 (cli/shared/google-auth.js 의 복사본)
+src/account.js    예전 토큰의 계정 email 묻기
 src/api.js        Tasks API v1 호출
-src/update.js     새 버전 확인과 자동 업데이트
+src/update.js     새 버전 확인과 자동 업데이트 (cli/shared 복사본)
 ```

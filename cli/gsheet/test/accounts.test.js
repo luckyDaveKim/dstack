@@ -9,8 +9,6 @@ const CLI = 'gsheet';
 // 토큰의 email을 알려 주는 API (예전 token.json에 email이 없을 때 묻는다)와 그 답
 const EMAIL_API = /drive\/v3\/about/;
 const emailBody = (email) => ({ user: { emailAddress: email } });
-// 로그인 때 email을 id_token이 아니라 위 API로 알아내는가
-const LOGIN_BY_API = false;
 
 const home = await mkdtemp(join(tmpdir(), `${CLI}-accounts-`));
 process.env.XDG_CONFIG_HOME = home;
@@ -30,7 +28,7 @@ test.beforeEach(async () => {
   };
 });
 
-const SCOPE = auth.requestScope?.() ?? [...Object.keys(auth.REQUIRED_SCOPES), 'openid', 'email'].join(' ');
+const SCOPE = auth.requestScope();
 const fakeIdToken = (email) => `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.x`;
 const readToken = async (name) => JSON.parse(await readFile(join(dir, name), 'utf8'));
 const writeToken = (name, data) => writeFile(join(dir, name), JSON.stringify(data));
@@ -47,10 +45,6 @@ const emailFetch = (email) => async (url) => {
 // 로그인 끝에 Google이 주는 토큰 응답. email을 모르면(undefined) id_token이 없다.
 function loginResponse(email) {
   const tok = { access_token: 'fake-new', refresh_token: 'fake-new-refresh', expires_in: 3599, scope: SCOPE };
-  if (LOGIN_BY_API) {
-    globalThis.fetch = emailFetch(email);
-    return tok;
-  }
   return email ? { ...tok, id_token: fakeIdToken(email) } : tok;
 }
 

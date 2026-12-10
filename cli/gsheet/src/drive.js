@@ -1,4 +1,5 @@
-// Drive API 로 파일을 찾고 정보를 읽는다. gsheet, gdoc, gdrive 가 같은 파일을 쓴다.
+// Drive API 로 파일을 찾고 정보를 읽는다.
+// 원본은 cli/shared/drive.js 이고 각 CLI 의 src/drive.js 는 그 복사본이다. 고칠 때는 원본을 고치고 `node cli/shared/sync.mjs` 로 복사한다.
 import { DRIVE, enc, get } from './api.js';
 
 export const DEFAULT_MAX = 20;

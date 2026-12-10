@@ -1,4 +1,5 @@
-// --since 값을 Date로 바꾼다. gmail/src/since.js와 같은 파일이다. 고치면 둘 다 고친다.
+// --since 값을 Date로 바꾼다.
+// 원본은 cli/shared/since.js 이고 각 CLI 의 src/since.js 는 그 복사본이다. 고칠 때는 원본을 고치고 `node cli/shared/sync.mjs` 로 복사한다.
 //   2026-12-01            그 날 0시 (로컬)
 //   2026-12-01T09:00      로컬 시각 (시간대를 붙이면 그 시간대)
 //   2026-12-01T09:00:00Z  시간대가 붙은 ISO 시각

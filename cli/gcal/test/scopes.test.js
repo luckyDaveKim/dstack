@@ -19,6 +19,7 @@ test.after(() => rm(home, { recursive: true, force: true }));
 const CALENDAR = 'https://www.googleapis.com/auth/calendar';
 const READONLY = 'https://www.googleapis.com/auth/calendar.readonly';
 const NAME = "'Google Calendar를 사용하여 액세스할 수 있는 모든 캘린더 보기, 수정, 공유, 영구 삭제'(calendar)";
+const fakeIdToken = (email) => `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.x`;
 const readToken = async (name) => JSON.parse(await readFile(join(dir, name), 'utf8'));
 const writeToken = (name, data) => writeFile(join(dir, name), JSON.stringify(data));
 const fresh = (extra) => ({ refresh_token: 'fake-refresh', access_token: 'fake-access', expires_at: Date.now() + 3_600_000, ...extra });
@@ -50,11 +51,10 @@ test('missingScopes: 모르면 undefined, 받았으면 빈 배열, 빠지면 그
 
 test('로그인 토큰 응답의 scope 를 토큰 파일에 적는다', async (t) => {
   useAccount('login', t);
-  globalThis.fetch = async (url) => {
-    assert.match(String(url), /calendarList\/primary$/);
-    return new Response(JSON.stringify({ id: 'login@example.com' }), { status: 200 });
-  };
-  await auth.acceptLoginToken({ access_token: 'fake-access', refresh_token: 'fake-refresh', expires_in: 3599, scope: CALENDAR });
+  await auth.acceptLoginToken({
+    access_token: 'fake-access', refresh_token: 'fake-refresh', expires_in: 3599, scope: CALENDAR,
+    id_token: fakeIdToken('login@example.com'),
+  });
   const tok = await readToken('token.login.json');
   assert.deepEqual(tok.scopes, [CALENDAR]);
   assert.equal(tok.email, 'login@example.com');
@@ -83,8 +83,9 @@ test('로그인 때 꼭 필요한 권한이 빠지면 저장하지 않고 안내
 
 test('로그인 응답에 scope 칸이 없으면 모르므로 막지 않는다', async (t) => {
   useAccount('noscope', t);
-  globalThis.fetch = async () => new Response(JSON.stringify({ id: 'noscope@example.com' }), { status: 200 });
-  await auth.acceptLoginToken({ access_token: 'fake-access', refresh_token: 'fake-refresh', expires_in: 3599 });
+  await auth.acceptLoginToken({
+    access_token: 'fake-access', refresh_token: 'fake-refresh', expires_in: 3599, id_token: fakeIdToken('noscope@example.com'),
+  });
   assert.equal((await readToken('token.noscope.json')).scopes, undefined);
 });
 

@@ -243,9 +243,10 @@ npm test
 ```
 bin/naver-mail.js   인자 해석, 명령 분기
 src/commands.js     명령 구현, 출력
-src/since.js        --since 값 해석 (gmail과 같은 파일)
+src/since.js        --since 값 해석 (cli/shared 복사본)
+src/terminal.js     출력 전에 터미널 제어 문자 거르기 (cli/shared 복사본)
 src/imap.js         읽기 전용 IMAP 클라이언트 (TLS, literal, 메일함 이름 인코딩)
 src/mime.js         메일 원문 해석 (헤더 인코딩, charset, multipart, 첨부, HTML을 글자로)
 src/auth.js         아이디와 비밀번호 읽기, 저장
-src/update.js       새 버전 확인과 자동 업데이트
+src/update.js       새 버전 확인과 자동 업데이트 (cli/shared 복사본)
 ```

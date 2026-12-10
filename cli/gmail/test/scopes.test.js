@@ -11,6 +11,7 @@ const dir = join(home, 'gmail');
 await mkdir(dir, { recursive: true });
 await writeFile(join(dir, 'credentials.json'), JSON.stringify({ installed: { client_id: 'fake-client' } }));
 const auth = await import('../src/auth.js');
+const { requireWriteScope } = await import('../src/write-scope.js');
 const api = await import('../src/api.js');
 const c = await import('../src/commands.js');
 
@@ -148,14 +149,14 @@ test('다른 403 은 원문 그대로', async (t) => {
 test('쓰기 권한: 받은 권한에 gmail.modify 가 없으면 막고, 받았거나 모르면 막지 않는다', async (t) => {
   useAccount('ro', t);
   await writeToken('token.ro.json', fresh({ scopes: [READONLY, 'openid', EMAIL] }));
-  await assert.rejects(auth.requireWriteScope(), (e) => {
+  await assert.rejects(requireWriteScope(), (e) => {
     assert.equal(e.message,
       '쓰기 권한이 없습니다. `gmail auth --logout --account ro` 뒤 `gmail auth --account ro` 로 다시 로그인하세요. ' +
       "권한 화면에서 'Gmail 이메일 읽기, 작성, 보내기'(gmail.modify) 체크박스를 켜세요.");
     return true;
   });
   await writeToken('token.ro.json', fresh({ scopes: [MODIFY, 'openid'] }));
-  await auth.requireWriteScope();
+  await requireWriteScope();
   await writeToken('token.ro.json', fresh());
-  await auth.requireWriteScope();
+  await requireWriteScope();
 });
