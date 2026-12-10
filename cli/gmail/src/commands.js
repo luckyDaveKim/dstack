@@ -6,6 +6,7 @@ import {
 } from './mail.js';
 import { addressList, buildMessage, toRaw } from './mime.js';
 import { parseSince } from './since.js';
+import { safeJson, safeText } from './terminal.js';
 
 export const DEFAULT_MAX = 20;
 
@@ -22,10 +23,12 @@ async function readStdin() {
 
 // 테스트가 출력과 표준 입력을 바꿔 넣을 수 있게 한 곳으로 모은다.
 export const io = { write: (s) => process.stdout.write(s), readStdin };
-const out = (s = '') => io.write(s + '\n');
-// --json 은 필요한 필드만 한 줄로, --raw 는 API 응답을 그대로 찍는다.
-const json = (v, opts, slim) =>
-  out(opts.raw ? JSON.stringify(v, null, 2) : JSON.stringify(slim ? (Array.isArray(v) ? v.map(slim) : slim(v)) : v));
+// 제목, 보낸 사람, 본문은 보낸 사람이 정하므로 찍는 곳 하나에서 제어 문자를 거른다 (terminal.js).
+const out = (s = '') => io.write(safeText(s) + '\n');
+// --json 은 필요한 필드만 한 줄로, --raw 는 API 응답을 그대로 찍는다. 값은 그대로 두고 표기만 바꾼다.
+const json = (v, opts, slim) => io.write(safeJson(
+  opts.raw ? JSON.stringify(v, null, 2) : JSON.stringify(slim ? (Array.isArray(v) ? v.map(slim) : slim(v)) : v),
+) + '\n');
 
 // date 는 받은 시각 (로컬 RFC3339), unread 는 안 읽은 메일에만 true.
 export const slimMessage = (m) => ({

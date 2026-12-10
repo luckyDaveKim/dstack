@@ -62,6 +62,13 @@ naver-mail list --since <시각> --body --json -n 500
 
 메일마다 바뀌지 않는 `id`, 받은 시각 `date`, 보낸 사람 `from`, 받는 사람 `to`, 제목 `subject`, 본문 `text`(text/plain을 먼저, 없으면 HTML을 글자로)를 JSON 배열 한 줄로 줍니다. `show <id> --json`도 같은 칸을 줍니다. naver-mail은 메일함 이름 `box`도 주고, `id`는 `<UIDVALIDITY>-<UID>`입니다. 0.1.0에 있던 칸은 그대로 남아 있습니다. 칸마다 자세한 뜻은 [gmail](gmail/README.md), [naver-mail](naver-mail/README.md) README를 보세요.
 
+### 제어 문자
+
+제목, 보낸 사람, 본문, 첨부 이름은 보낸 사람이 정하므로 ESC 같은 터미널 제어 문자가 들어 있을 수 있습니다. 그대로 찍으면 화면을 지우거나 글자를 숨기고, 터미널에 따라 클립보드도 씁니다. 그래서 두 CLI는 이렇게 찍습니다.
+
+- 글자 출력과 오류: 탭과 줄바꿈을 뺀 제어 문자(C0, DEL, C1)를 `\x1b`처럼 보이는 표기로 바꿉니다. CRLF는 줄바꿈 하나로 찍습니다.
+- `--json`, `--raw`: 값은 바꾸지 않습니다. JSON이 원래 `\u001b`로 쓰는 C0에 더해 DEL, C1도 `\u007f`, `\u009b`처럼 씁니다. 읽는 프로그램이 받는 값은 원래 메일 그대로이고, 출력을 터미널에 띄워도 제어 문자가 닿지 않습니다.
+
 ## Google CLI 권한 (gcal, gtask, gmail, gsheet, gdoc, gdrive)
 
 Google 권한 화면에서는 권한마다 체크박스가 나옵니다. 아래 권한의 체크박스를 끄고 로그인하면 명령이 돌지 않습니다. 화면 문구는 짐작이라 scope 이름을 함께 적습니다.

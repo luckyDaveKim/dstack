@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import * as c from '../src/commands.js';
 import { setAccount } from '../src/auth.js';
 import { VERSION, checkForUpdate } from '../src/update.js';
+import { safeText } from '../src/terminal.js';
 
 const HELP = `naver-mail: 네이버 메일을 터미널에서 읽기 (IMAP, 읽기 전용)
 
@@ -131,6 +132,7 @@ async function main(argv) {
 }
 
 main(process.argv.slice(2)).catch((e) => {
-  console.error(`naver-mail: ${e.message}`);
+  // 오류에도 첨부 이름, 서버 응답처럼 바깥에서 온 글자가 섞일 수 있다.
+  console.error(`naver-mail: ${safeText(e.message)}`);
   process.exit(1);
 });

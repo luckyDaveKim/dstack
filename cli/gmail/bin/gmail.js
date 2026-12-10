@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import * as c from '../src/commands.js';
 import { setAccount } from '../src/auth.js';
 import { VERSION, checkForUpdate } from '../src/update.js';
+import { safeText } from '../src/terminal.js';
 
 const HELP = `gmail: Gmail 메일을 터미널에서 읽고 쓰기
 
@@ -156,6 +157,7 @@ async function main(argv) {
 }
 
 main(process.argv.slice(2)).catch((e) => {
-  console.error(`gmail: ${e.message}`);
+  // 오류에도 첨부 이름, 서버 응답처럼 바깥에서 온 글자가 섞일 수 있다.
+  console.error(`gmail: ${safeText(e.message)}`);
   process.exit(e.exitCode ?? 1);
 });
