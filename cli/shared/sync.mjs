@@ -15,7 +15,7 @@ export const COPIES = [
   { from: 'google-auth.js', to: 'auth.js', clis: GOOGLE },
   { from: 'update.js', to: 'update.js', clis: [...GOOGLE, 'icloud', 'naver-mail'] },
   { from: 'since.js', to: 'since.js', clis: ['gdrive', 'gmail', 'naver-mail'] },
-  { from: 'terminal.js', to: 'terminal.js', clis: ['gmail', 'naver-mail'] },
+  { from: 'terminal.js', to: 'terminal.js', clis: ['gmail', 'icloud', 'naver-mail'] },
   { from: 'drive.js', to: 'drive.js', clis: ['gdoc', 'gdrive', 'gsheet'] },
 ];
 

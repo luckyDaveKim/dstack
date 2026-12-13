@@ -9,10 +9,13 @@ import { Drive, isFolder } from './drive.js';
 import { Reminders, checkDue, nestReminders, parseRecords, selectReminders } from './reminders.js';
 import { resume, signIn } from './signin.js';
 import { runSync } from './sync.js';
+import { safeJson, safeText } from './terminal.js';
 
-const out = (s = '') => process.stdout.write(`${s}\n`);
-const say = (s) => process.stderr.write(`${s}\n`);
-const json = (v) => out(JSON.stringify(v));
+// Drive 파일 이름, 미리 알림과 목록 이름은 공유한 사람이 정할 수 있으므로 찍는 곳에서 제어 문자를 거른다 (terminal.js).
+const out = (s = '') => process.stdout.write(`${safeText(s)}\n`);
+const say = (s) => process.stderr.write(`${safeText(s)}\n`);
+// --json 은 값은 그대로 두고 DEL, C1 표기만 바꾼다. C0 는 JSON.stringify 가 이미 \u00NN 으로 쓴다.
+const json = (v) => process.stdout.write(`${safeJson(JSON.stringify(v))}\n`);
 
 // ---------- 입력 ----------
 

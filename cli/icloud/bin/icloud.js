@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import * as c from '../src/commands.js';
 import { SessionExpired, setAccount } from '../src/auth.js';
+import { safeText } from '../src/terminal.js';
 import { VERSION, checkForUpdate } from '../src/update.js';
 
 const HELP = `icloud: iCloud Drive 를 터미널에서 읽고 폴더를 로컬로 미러링, 미리 알림 읽기 (읽기 전용)
@@ -108,6 +109,7 @@ async function main(argv) {
 }
 
 main(process.argv.slice(2)).catch((e) => {
-  console.error(`icloud: ${e.message}`);
+  // 오류에도 원격 파일 이름, 서버 응답처럼 바깥에서 온 글자가 섞일 수 있다.
+  console.error(`icloud: ${safeText(e.message)}`);
   process.exit(e instanceof SessionExpired ? 2 : 1);
 });

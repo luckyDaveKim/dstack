@@ -182,7 +182,7 @@ npm uninstall -g @dstack-cli/<이름>
 | `google-auth.js` | `src/auth.js` | gcal, gtask, gmail, gsheet, gdoc, gdrive |
 | `update.js` | `src/update.js` | 모두 |
 | `since.js` | `src/since.js` | gmail, naver-mail, gdrive |
-| `terminal.js` | `src/terminal.js` | gmail, naver-mail |
+| `terminal.js` | `src/terminal.js` | gmail, naver-mail, icloud |
 | `drive.js` | `src/drive.js` | gsheet, gdoc, gdrive |
 
 - 고칠 때는 원본을 고치고 `node cli/shared/sync.mjs`로 복사한 뒤 복사본까지 함께 커밋합니다. 복사본을 바로 고치면 안 됩니다.
